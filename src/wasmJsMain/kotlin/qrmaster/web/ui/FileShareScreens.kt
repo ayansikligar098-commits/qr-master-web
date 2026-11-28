@@ -145,7 +145,29 @@ fun FileShareScreen(state: AppState) {
     ) {
         PageHeader(IconKind.Upload, "File Share", "Send any file with a link + QR — free up to 5 GB, Premium up to 10 GB")
         Spacer(Modifier.height(16.dp))
-        if (state.user == null) {
+        if (state.fileShareEnabled == false) {
+            // Admin ne File Share band kiya hai (settings/config
+            // fileShareEnabled) — upload band, par pehle se bane
+            // share links se download chalta rehta hai.
+            WhiteCard(Modifier.fillMaxWidth().widthIn(max = 820.dp)) {
+                Column(
+                    Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    QrIcon(IconKind.Lock, PurplePrimary, size = 34.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "File Share is currently turned off",
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NavyText
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        "New uploads are paused for a while. Files you already shared can still be downloaded from their links.",
+                        fontSize = 12.5.sp, color = MutedText, textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else if (state.user == null) {
             WhiteCard(Modifier.fillMaxWidth().widthIn(max = 820.dp)) {
                 Column(
                     Modifier.padding(22.dp),

@@ -762,9 +762,55 @@ data class EarnUser(
     }
 }
 
+/** Admin Panel se bane custom button/feature (settings/config ka
+ *  customButtons array). Purane {title, url} entry bhi isi aakar me
+ *  padhe jate hain (action=link, surface=both, placement=home). */
+data class CustomButton(
+    val id: String,
+    val title: String,
+    val icon: String = "star",
+    val action: String = "link", // link | route | page
+    val url: String = "",
+    val route: String = "",
+    val body: String = "",
+    val placement: String = "home", // home | tools | both
+    val surface: String = "both", // web | app | both
+    val enabled: Boolean = true,
+    val sort: Long = 0
+)
+
 data class WebConfig(
     val spin: SpinLogic.Config = SpinLogic.Config(),
     val earnPaused: Boolean = false,
+    // Feature switches (Admin Panel Feature Control) — field ghayab
+    // ho to ON; sirf explicit false par band.
+    val spinEnabled: Boolean = true,
+    val tasksEnabled: Boolean = true,
+    val bonusEnabled: Boolean = true,
+    val premiumEnabled: Boolean = true,
+    val inviteEnabled: Boolean = true,
+    val withdrawEnabled: Boolean = true,
+    val supportEnabled: Boolean = true,
+    // Website Maintenance Mode (alag switch — app wala
+    // maintenanceMode isse juda hai). Default OFF.
+    val webMaintenanceMode: Boolean = false,
+    val webMaintenanceMessage: String = "",
+    // Admin-editable texts — khaali ho to website apna bana-hua
+    // default text dikhata hai.
+    val spinPageNoteText: String = "",
+    val appUpdateNoticeTitle: String = "",
+    val appUpdateNoticeText: String = "",
+    // Website-only broadcast (Admin Notification composer, target
+    // Website/Both): Home banner + Notifications page. Id badhne
+    // par hi nayi notice mani jati hai (dismiss yaad rehta hai).
+    // broadcastEnabled = channel ka switch (Admin Notifications).
+    val broadcastEnabled: Boolean = true,
+    val webNoticeId: Long = 0,
+    val webNoticeTitle: String = "",
+    val webNoticeText: String = "",
+    val webNoticeLink: String = "",
+    val announcementId: Long = 0,
+    val customButtons: List<CustomButton> = emptyList(),
     val taskApplyDays: Long = 0L,
     val upiId: String = "ayansikligar@slc",
     val prices: Map<String, Int> = mapOf("1m" to 99, "3m" to 249, "6m" to 449, "1y" to 849),
@@ -777,6 +823,7 @@ data class WebConfig(
     val maintenanceMessage: String = "The app is under maintenance. Please try again in a little while.",
     val announcementTitle: String = "",
     val announcementText: String = "",
+    val fileShareEnabled: Boolean = true,
     val coins: CoinWebConfig = CoinWebConfig()
 )
 
@@ -840,9 +887,63 @@ suspend fun loadWebConfig(token: String?): WebConfig {
     if (annText.isBlank()) annText = fields.eStr("announcement")
     val maintMsg = fields.eStr("maintenanceMessage")
 
+    // Custom buttons (Admin builder) — har entry map; kharab entry
+    // chhod di jati hai, baaki chalte hain. Sort kram Admin wala hi.
+    val customButtons = ArrayList<CustomButton>()
+    val cbArr = fields["customButtons"]?.jsonObject?.get("arrayValue")?.jsonObject?.get("values") as? JsonArray
+    if (cbArr != null) for ((idx, el) in cbArr.withIndex()) {
+        val mf = (el as? JsonObject)?.get("mapValue")?.jsonObject?.get("fields")?.jsonObject ?: continue
+        val title = mf.eStr("title")
+        if (title.isBlank()) continue
+        val body = mf.eStr("body")
+        val url = mf.eStr("url")
+        val action = mf.eStr("action").ifBlank {
+            when {
+                mf.eStr("route").isNotBlank() -> "route"
+                body.isNotBlank() && url.isBlank() -> "page"
+                else -> "link"
+            }
+        }
+        customButtons.add(
+            CustomButton(
+                id = mf.eStr("id").ifBlank { "legacy-$idx" },
+                title = title,
+                icon = mf.eStr("icon").ifBlank { "star" },
+                action = action,
+                url = url,
+                route = mf.eStr("route"),
+                body = body,
+                placement = mf.eStr("placement").ifBlank { "home" },
+                surface = mf.eStr("surface").ifBlank { "both" },
+                enabled = if (mf.eHas("enabled")) mf.eBool("enabled") else true,
+                sort = mf.eLong("sort")
+            )
+        )
+    }
+    customButtons.sortBy { it.sort }
+
     return WebConfig(
         spin = spin,
         earnPaused = fields.eBool("earnPaused"),
+        spinEnabled = if (fields.eHas("spinEnabled")) fields.eBool("spinEnabled") else true,
+        tasksEnabled = if (fields.eHas("tasksEnabled")) fields.eBool("tasksEnabled") else true,
+        bonusEnabled = if (fields.eHas("bonusEnabled")) fields.eBool("bonusEnabled") else true,
+        premiumEnabled = if (fields.eHas("premiumEnabled")) fields.eBool("premiumEnabled") else true,
+        inviteEnabled = if (fields.eHas("inviteEnabled")) fields.eBool("inviteEnabled") else true,
+        withdrawEnabled = if (fields.eHas("withdrawEnabled")) fields.eBool("withdrawEnabled") else true,
+        supportEnabled = if (fields.eHas("supportEnabled")) fields.eBool("supportEnabled") else true,
+        webMaintenanceMode = fields.eBool("webMaintenanceMode"),
+        webMaintenanceMessage = fields.eStr("webMaintenanceMessage"),
+        spinPageNoteText = fields.eStr("spinPageNoteText"),
+        appUpdateNoticeTitle = fields.eStr("appUpdateNoticeTitle"),
+        appUpdateNoticeText = fields.eStr("appUpdateNoticeText"),
+        broadcastEnabled = if (fields.eHas("broadcastEnabled")) fields.eBool("broadcastEnabled") else true,
+        webNoticeId = fields.eLong("webNoticeId"),
+        webNoticeTitle = fields.eStr("webNoticeTitle"),
+        webNoticeText = fields.eStr("webNoticeText"),
+        webNoticeLink = fields.eStr("webNoticeLink"),
+        announcementId = fields.eLong("announcementId"),
+        customButtons = customButtons,
         taskApplyDays = longOf("taskApplyDays", 0L, 0, 365),
         upiId = fields.eStr("upiId").ifBlank { "ayansikligar@slc" },
         prices = prices,
@@ -855,9 +956,13 @@ suspend fun loadWebConfig(token: String?): WebConfig {
         maintenanceMessage = maintMsg.ifBlank { "The app is under maintenance. Please try again in a little while." },
         announcementTitle = fields.eStr("announcementTitle"),
         announcementText = annText,
+        // fileShareEnabled ghayab ho to default ON (Admin switch pehli
+        // baar likhe jaane tak tool aaj ki tarah dikhta rahe).
+        fileShareEnabled = if (fields.eHas("fileShareEnabled")) fields.eBool("fileShareEnabled") else true,
         coins = CoinWebConfig(
             // coinFeatureEnabled ghayab ho to app ki tarah default ON.
             enabled = if (fields.eHas("coinFeatureEnabled")) fields.eBool("coinFeatureEnabled") else true,
+            webSpinAdEnabled = if (fields.eHas("webSpinAdEnabled")) fields.eBool("webSpinAdEnabled") else true,
             coinsPerAd = intOf("coinsPerAd", 4, 0, 1000),
             playRedeemCoins = intOf("playRedeemCoins", 200, 1, 100000),
             amazonRedeemCoins = intOf("amazonRedeemCoins", 200, 1, 100000),

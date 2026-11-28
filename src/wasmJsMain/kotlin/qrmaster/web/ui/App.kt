@@ -72,7 +72,7 @@ enum class Screen {
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
     AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc,
     Bonus, Invite, History, Notifications, Support, About,
-    FileShare, ShareDownload
+    FileShare, ShareDownload, CustomPage
 }
 
 data class QrPreset(val typeLabel: String, val fieldLabel: String, val initialContent: String)
@@ -100,6 +100,8 @@ class AppState {
     var placeholderTitle by mutableStateOf("")
     /** Share id for the public /s/<id> download route (case-sensitive). */
     var shareId by mutableStateOf("")
+    /** Custom-page id for the /p/<id> route (Admin custom buttons). */
+    var customPageId by mutableStateOf("")
     var user by mutableStateOf<WebUser?>(FirebaseApi.session)
     var profile by mutableStateOf<Profile?>(null)
     var profileLoading by mutableStateOf(false)
@@ -133,6 +135,29 @@ class AppState {
         coinEnabled = try { loadWebConfig(null).coins.enabled } catch (e: Exception) { true }
     }
 
+    // File Share switch (settings/config fileShareEnabled) — coin
+    // switch wala hi pattern: null = load nahi hua; false ho to tool
+    // ka pravesh (sidebar + All Tools) chhupta hai aur screen band
+    // sandesh dikhati hai. Share Worker bhi naya upload rokta hai.
+    var fileShareEnabled by mutableStateOf<Boolean?>(null)
+
+    suspend fun loadFileShareEnabled() {
+        if (fileShareEnabled != null) return
+        fileShareEnabled = try { loadWebConfig(null).fileShareEnabled } catch (e: Exception) { true }
+    }
+
+    // Poora WebConfig ek baar — Feature Control ke switches, Admin
+    // texts aur custom buttons ka saajha source (sidebar, All Tools,
+    // Home aur band-screen ke faisle yahi se hote hain). null = abhi
+    // load nahi hua; har jaanch "!= false" se hoti hai taaki load se
+    // pehle sab kuch aaj ki tarah dikhe.
+    var featureCfg by mutableStateOf<qrmaster.web.data.WebConfig?>(null)
+
+    suspend fun loadFeatureCfg() {
+        if (featureCfg != null) return
+        featureCfg = try { loadWebConfig(null) } catch (e: Exception) { null }
+    }
+
     // Header coin chip ka balance (users/{uid}.coins — app ke saath
     // EK hi balance). Login par aur har coin badlav ke baad refresh.
     var coinBalance by mutableStateOf<Long?>(null)
@@ -152,6 +177,11 @@ class AppState {
     fun openShareDownload(id: String) {
         shareId = id
         screen = Screen.ShareDownload
+    }
+
+    fun openCustomPage(id: String) {
+        customPageId = id
+        screen = Screen.CustomPage
     }
 
     fun openQr(preset: QrPreset?) {
@@ -264,6 +294,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.Placeholder -> ""
     Screen.FileShare -> "file-share"
     Screen.ShareDownload -> if (state.shareId.isNotBlank()) "s/${state.shareId}" else ""
+    Screen.CustomPage -> if (state.customPageId.isNotBlank()) "p/${state.customPageId}" else ""
 }
 
 private fun applySlug(state: AppState, rawHash: String): Boolean {
@@ -272,6 +303,11 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
     val segs = rawHash.removePrefix("#").trim().trim('/').split('/')
     if (segs.size == 2 && segs[0].equals("s", ignoreCase = true) && segs[1].isNotBlank()) {
         state.openShareDownload(segs[1])
+        return true
+    }
+    // Admin custom text pages /p/<buttonId> — wahi pattern.
+    if (segs.size == 2 && segs[0].equals("p", ignoreCase = true) && segs[1].isNotBlank()) {
+        state.openCustomPage(segs[1])
         return true
     }
     val slug = rawHash.removePrefix("#").removePrefix("/").trim().trim('/').lowercase()
@@ -372,6 +408,8 @@ fun App() {
         if (state.user != null) state.refreshProfile()
         state.loadAppRelease()
         state.loadCoinEnabled()
+        state.loadFileShareEnabled()
+        state.loadFeatureCfg()
     }
     LaunchedEffect(state.user) {
         state.refreshCoinBalance()
@@ -392,7 +430,7 @@ fun App() {
     LaunchedEffect(Unit) {
         try { applySlug(state, window.location.pathname) } catch (e: Exception) { }
     }
-    LaunchedEffect(state.screen, state.pdfTool, state.qrPreset, state.shareId) {
+    LaunchedEffect(state.screen, state.pdfTool, state.qrPreset, state.shareId, state.customPageId) {
         try {
             val slug = slugOf(state)
             val want = if (slug.isEmpty()) "/" else "/$slug"
@@ -416,7 +454,12 @@ fun App() {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    if (maxWidth >= 760.dp) {
+                    // Website Maintenance Mode (Admin Website Control,
+                    // webMaintenanceMode): ON ho to poori site ki jagah
+                    // saaf maintenance page — sidebar/content kuch nahi.
+                    if (state.featureCfg?.webMaintenanceMode == true) {
+                        MaintenanceScreen(state)
+                    } else if (maxWidth >= 760.dp) {
                         DesktopShell(state)
                     } else {
                         MobileShell(state)
@@ -697,14 +740,24 @@ fun Sidebar(state: AppState, modifier: Modifier = Modifier, onNavigate: () -> Un
         NavItem(state, Screen.Dashboard, IconKind.Home, "Home", onNavigate)
         NavItem(state, Screen.AllTools, IconKind.Grid, "All Tools", onNavigate)
         NavItem(state, Screen.Wallet, IconKind.Wallet, "Wallet", onNavigate)
-        NavItem(state, Screen.Spin, IconKind.Spin, "Spin & Earn", onNavigate, badge = "New")
+        if (state.featureCfg?.spinEnabled != false) {
+            NavItem(state, Screen.Spin, IconKind.Spin, "Spin & Earn", onNavigate, badge = "New")
+        }
         if (state.coinEnabled != false) {
             NavItem(state, Screen.Coins, IconKind.Star, "Coins", onNavigate)
         }
-        NavItem(state, Screen.FileShare, IconKind.Upload, "File Share", onNavigate, badge = "New")
-        NavItem(state, Screen.Bonus, IconKind.Gift, "Bonus Code", onNavigate)
-        NavItem(state, Screen.Invite, IconKind.Users, "Invite & Earn", onNavigate)
-        NavItem(state, Screen.Premium, IconKind.Crown, "Premium", onNavigate, crownGold = true)
+        if (state.fileShareEnabled != false) {
+            NavItem(state, Screen.FileShare, IconKind.Upload, "File Share", onNavigate, badge = "New")
+        }
+        if (state.featureCfg?.bonusEnabled != false) {
+            NavItem(state, Screen.Bonus, IconKind.Gift, "Bonus Code", onNavigate)
+        }
+        if (state.featureCfg?.inviteEnabled != false) {
+            NavItem(state, Screen.Invite, IconKind.Users, "Invite & Earn", onNavigate)
+        }
+        if (state.featureCfg?.premiumEnabled != false) {
+            NavItem(state, Screen.Premium, IconKind.Crown, "Premium", onNavigate, crownGold = true)
+        }
 
         Spacer(Modifier.height(18.dp))
         Text(
@@ -714,7 +767,9 @@ fun Sidebar(state: AppState, modifier: Modifier = Modifier, onNavigate: () -> Un
         Spacer(Modifier.height(6.dp))
         NavItem(state, Screen.History, IconKind.Clock, "History", onNavigate)
         NavItem(state, Screen.Settings, IconKind.Gear, "Settings", onNavigate)
-        NavItem(state, Screen.Support, IconKind.Help, "Help & Support", onNavigate)
+        if (state.featureCfg?.supportEnabled != false) {
+            NavItem(state, Screen.Support, IconKind.Help, "Help & Support", onNavigate)
+        }
         NavItem(state, Screen.About, IconKind.Info, "About Us", onNavigate)
 
         Spacer(Modifier.height(26.dp))

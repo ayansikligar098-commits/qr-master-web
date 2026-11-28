@@ -709,6 +709,7 @@ fun HistoryScreen(state: AppState) {
 @Composable
 fun NotificationsScreen(state: AppState) {
     var announcement by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var webNotice by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var requests by remember { mutableStateOf<List<qrmaster.web.data.MyRequest>>(emptyList()) }
     var history by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -718,6 +719,11 @@ fun NotificationsScreen(state: AppState) {
         val cfg = try { loadWebConfig(null) } catch (e: Exception) { null }
         if (cfg != null && (cfg.announcementTitle.isNotBlank() || cfg.announcementText.isNotBlank())) {
             announcement = cfg.announcementTitle to cfg.announcementText
+        }
+        if (cfg != null && cfg.broadcastEnabled &&
+            (cfg.webNoticeTitle.isNotBlank() || cfg.webNoticeText.isNotBlank())
+        ) {
+            webNotice = Triple(cfg.webNoticeTitle, cfg.webNoticeText, cfg.webNoticeLink)
         }
         if (state.user != null) {
             requests = try { EarnApi.myRequests() } catch (e: Exception) { emptyList() }
@@ -734,6 +740,30 @@ fun NotificationsScreen(state: AppState) {
             item {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = PurplePrimary)
+                }
+            }
+        }
+        val wn = webNotice
+        if (wn != null) {
+            item {
+                WhiteCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            QrIcon(IconKind.Bell, Color(0xFFF59E0B), size = 19.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(wn.first.ifBlank { "Notice" }, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                        }
+                        if (wn.second.isNotBlank()) Text(wn.second, fontSize = 13.sp, color = MutedText)
+                        if (wn.third.isNotBlank()) {
+                            Text(
+                                "Open →",
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PurplePrimary,
+                                modifier = Modifier.clickable {
+                                    try { openExternal(wn.third) } catch (e: Exception) { }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

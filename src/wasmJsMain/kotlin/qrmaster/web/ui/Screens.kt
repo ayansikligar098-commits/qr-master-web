@@ -196,6 +196,171 @@ fun WhiteCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
+/** Feature band hone par dikhne wali screen (Admin Panel Feature
+ *  Control ke switches): feature ka naam + saaf sandesh. Har band
+ *  feature ke liye ek hi aakar — sidebar se pravesh chhupne ke
+ *  baad bhi seedha link yahi laata hai. */
+@Composable
+fun FeatureOffScreen(state: AppState, title: String, icon: IconKind) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 18.dp)
+    ) {
+        PageHeader(icon, title, "")
+        Spacer(Modifier.height(16.dp))
+        WhiteCard(Modifier.fillMaxWidth().widthIn(max = 820.dp)) {
+            Column(
+                Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                QrIcon(IconKind.Lock, PurplePrimary, size = 34.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "$title is currently turned off",
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NavyText
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "This feature is paused for a while. Please check back later.",
+                    fontSize = 12.5.sp, color = MutedText, textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** Website Maintenance page — Admin Website Control ka
+ *  webMaintenanceMode ON ho tab poori site ki jagah yahi dikhta
+ *  hai. Sandesh Admin ka likha (webMaintenanceMessage); khaali ho
+ *  to default. */
+@Composable
+fun MaintenanceScreen(state: AppState) {
+    val msg = state.featureCfg?.webMaintenanceMessage?.takeIf { it.isNotBlank() }
+        ?: "We are upgrading Kitnook to serve you better. Please check back in a little while."
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        QrIcon(IconKind.Gear, PurplePrimary, size = 52.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Kitnook is under maintenance",
+            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = NavyText,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            msg,
+            fontSize = 14.sp, color = MutedText, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 520.dp)
+        )
+    }
+}
+
+/** Admin custom button ke icon naam -> website ka IconKind. Naam
+ *  Admin builder ke preset list se aate hain (app bhi yahi naam
+ *  padhega); ajnabi naam par Star. */
+fun customIconKind(name: String): IconKind = when (name.lowercase()) {
+    "gift" -> IconKind.Gift
+    "wallet" -> IconKind.Wallet
+    "crown" -> IconKind.Crown
+    "task" -> IconKind.Task
+    "users" -> IconKind.Users
+    "chat" -> IconKind.Chat
+    "link" -> IconKind.Share
+    "info" -> IconKind.Info
+    "help" -> IconKind.Help
+    "upload" -> IconKind.Upload
+    "download" -> IconKind.Download
+    "qr" -> IconKind.Qr
+    "pdf" -> IconKind.Pdf
+    "image" -> IconKind.Image
+    "spin" -> IconKind.Spin
+    "calendar" -> IconKind.Calendar
+    "phone" -> IconKind.Phone
+    "zap" -> IconKind.Zap
+    "shield" -> IconKind.Shield
+    "book" -> IconKind.Book
+    "music" -> IconKind.Music
+    "share" -> IconKind.Share
+    "home" -> IconKind.Home
+    "grid" -> IconKind.Grid
+    "bell" -> IconKind.Bell
+    "gear" -> IconKind.Gear
+    "check" -> IconKind.Check
+    "ticket" -> IconKind.Ticket
+    "bulb" -> IconKind.Bulb
+    "target" -> IconKind.Target
+    "card" -> IconKind.Card
+    "percent" -> IconKind.Percent
+    "calc" -> IconKind.Calc
+    else -> IconKind.Star
+}
+
+/** Custom button ka action chalana: link = bahari page, route =
+ *  website ki jaani-pehchani screen, page = Admin ka likha text page. */
+fun openCustomButton(state: AppState, b: qrmaster.web.data.CustomButton) {
+    when (b.action) {
+        "route" -> when (b.route) {
+            "spin" -> state.navigate(Screen.Spin)
+            "coins" -> state.navigate(Screen.Coins)
+            "wallet" -> state.navigate(Screen.Wallet)
+            "tasks" -> state.navigate(Screen.Tasks)
+            "bonus" -> state.navigate(Screen.Bonus)
+            "invite" -> state.navigate(Screen.Invite)
+            "premium" -> state.navigate(Screen.Premium)
+            "support" -> state.navigate(Screen.Support)
+            "file-share" -> state.navigate(Screen.FileShare)
+            "all-tools" -> state.navigate(Screen.AllTools)
+            else -> state.navigate(Screen.Dashboard)
+        }
+        "page" -> state.openCustomPage(b.id)
+        else -> if (b.url.isNotBlank()) {
+            try { openExternal(b.url) } catch (e: Exception) { }
+        }
+    }
+}
+
+/** Website par dikhne layak custom buttons (enabled + web surface). */
+fun webCustomButtons(
+    state: AppState, placement: String
+): List<qrmaster.web.data.CustomButton> =
+    (state.featureCfg?.customButtons ?: emptyList()).filter {
+        it.enabled && (it.surface == "web" || it.surface == "both") &&
+            (it.placement == placement || it.placement == "both")
+    }
+
+/** Admin ke likhe text page ki screen (/p/<id>). Button band ya
+ *  gayab ho to saaf "not available" — jhootha page kabhi nahi. */
+@Composable
+fun CustomPageScreen(state: AppState) {
+    val btn = (state.featureCfg?.customButtons ?: emptyList())
+        .firstOrNull { it.id == state.customPageId && it.enabled && it.action == "page" }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 18.dp)
+    ) {
+        PageHeader(IconKind.FileText, btn?.title ?: "Page", "")
+        Spacer(Modifier.height(16.dp))
+        WhiteCard(Modifier.fillMaxWidth().widthIn(max = 820.dp)) {
+            Column(Modifier.padding(22.dp)) {
+                if (btn == null) {
+                    Text(
+                        "This page is not available.",
+                        fontSize = 14.sp, color = NavyText
+                    )
+                } else {
+                    Text(
+                        btn.body.ifBlank { btn.title },
+                        fontSize = 14.5.sp, color = NavyText, lineHeight = 21.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ScreenContent(state: AppState) {
     when (state.screen) {
@@ -203,12 +368,18 @@ fun ScreenContent(state: AppState) {
         Screen.AllTools -> AllToolsScreen(state)
         Screen.QrGenerator -> QrGeneratorScreen(state)
         Screen.PdfConverter -> PdfConverterScreen(state)
-        Screen.Spin -> SpinScreen(state)
+        Screen.Spin -> if (state.featureCfg?.spinEnabled == false) {
+            FeatureOffScreen(state, "Spin & Earn", IconKind.Spin)
+        } else SpinScreen(state)
         Screen.Wallet -> WalletScreen(state)
         Screen.Coins -> CoinsScreen(state)
-        Screen.Tasks -> TasksScreen(state)
+        Screen.Tasks -> if (state.featureCfg?.tasksEnabled == false) {
+            FeatureOffScreen(state, "Tasks & Earn", IconKind.Task)
+        } else TasksScreen(state)
         Screen.Settings -> SettingsScreen(state)
-        Screen.Premium -> PremiumScreen(state)
+        Screen.Premium -> if (state.featureCfg?.premiumEnabled == false) {
+            FeatureOffScreen(state, "Premium", IconKind.Crown)
+        } else PremiumScreen(state)
         Screen.Login -> LoginScreen(state)
         Screen.Placeholder -> PlaceholderScreen(state, state.placeholderTitle)
         Screen.Barcode -> BarcodeScreen(state)
@@ -232,14 +403,21 @@ fun ScreenContent(state: AppState) {
         Screen.PhotoWatermark -> PhotoWatermarkScreen(state)
         Screen.PdfEditor -> PdfEditorScreen(state)
         Screen.PassportPhoto -> PassportPhotoScreen(state)
-        Screen.Bonus -> BonusScreen(state)
-        Screen.Invite -> InviteScreen(state)
+        Screen.Bonus -> if (state.featureCfg?.bonusEnabled == false) {
+            FeatureOffScreen(state, "Bonus Code", IconKind.Gift)
+        } else BonusScreen(state)
+        Screen.Invite -> if (state.featureCfg?.inviteEnabled == false) {
+            FeatureOffScreen(state, "Invite & Earn", IconKind.Users)
+        } else InviteScreen(state)
         Screen.History -> HistoryScreen(state)
         Screen.Notifications -> NotificationsScreen(state)
-        Screen.Support -> SupportScreen(state)
+        Screen.Support -> if (state.featureCfg?.supportEnabled == false) {
+            FeatureOffScreen(state, "Help & Support", IconKind.Help)
+        } else SupportScreen(state)
         Screen.About -> AboutScreen(state)
         Screen.FileShare -> FileShareScreen(state)
         Screen.ShareDownload -> ShareDownloadScreen(state)
+        Screen.CustomPage -> CustomPageScreen(state)
     }
 }
 
@@ -369,10 +547,119 @@ fun DashboardScreen(state: AppState) {
     ) {
         item { Spacer(Modifier.height(2.dp)) }
         item { HeroBanner(state) }
+        item { WebNoticeBanner(state) }
         item { AppDownloadCard(state) }
+        item { UpdateNoticeCard(state) }
+        item { CustomButtonsHomeSection(state) }
         item { PopularToolsSection(state) }
         item { ToolCategoriesSection(state) }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/** Admin Notification composer ki website broadcast (webNotice*):
+ *  Home par banner; band (X) karne par usi notice id ke liye dobara
+ *  nahi dikhta (localStorage). Channel band (broadcastEnabled=false)
+ *  ho to kuch nahi dikhta. */
+@Composable
+fun WebNoticeBanner(state: AppState) {
+    val cfg = state.featureCfg ?: return
+    if (!cfg.broadcastEnabled) return
+    if (cfg.webNoticeTitle.isBlank() && cfg.webNoticeText.isBlank()) return
+    var dismissedId by remember {
+        mutableStateOf(
+            try { kotlinx.browser.window.localStorage.getItem("qm_notice_dismissed")?.toLongOrNull() ?: 0L }
+            catch (e: Exception) { 0L }
+        )
+    }
+    if (cfg.webNoticeId <= dismissedId) return
+    WhiteCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QrIcon(IconKind.Bell, Color(0xFFF59E0B), size = 22.dp)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                if (cfg.webNoticeTitle.isNotBlank()) {
+                    Text(cfg.webNoticeTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                }
+                if (cfg.webNoticeText.isNotBlank()) {
+                    Text(cfg.webNoticeText, fontSize = 12.5.sp, color = MutedText)
+                }
+                if (cfg.webNoticeLink.isNotBlank()) {
+                    Text(
+                        "Open →",
+                        fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PurplePrimary,
+                        modifier = Modifier.clickable {
+                            try { openExternal(cfg.webNoticeLink) } catch (e: Exception) { }
+                        }.padding(top = 4.dp)
+                    )
+                }
+            }
+            Text(
+                "✕",
+                fontSize = 15.sp, color = MutedText,
+                modifier = Modifier.clickable {
+                    dismissedId = cfg.webNoticeId
+                    try {
+                        kotlinx.browser.window.localStorage.setItem("qm_notice_dismissed", cfg.webNoticeId.toString())
+                    } catch (e: Exception) { }
+                }.padding(6.dp)
+            )
+        }
+    }
+}
+
+/** Update Control (Admin) ki notice — App download card ke neeche
+ *  tabhi dikhti hai jab Admin ne text likha ho. */
+@Composable
+fun UpdateNoticeCard(state: AppState) {
+    val cfg = state.featureCfg ?: return
+    if (cfg.appUpdateNoticeText.isBlank() && cfg.appUpdateNoticeTitle.isBlank()) return
+    WhiteCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            QrIcon(IconKind.Zap, Color(0xFF7C3AED), size = 22.dp)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                if (cfg.appUpdateNoticeTitle.isNotBlank()) {
+                    Text(cfg.appUpdateNoticeTitle, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                }
+                if (cfg.appUpdateNoticeText.isNotBlank()) {
+                    Text(cfg.appUpdateNoticeText, fontSize = 12.5.sp, color = MutedText)
+                }
+            }
+        }
+    }
+}
+
+/** Admin custom buttons — Home placement wale, website surface. */
+@Composable
+fun CustomButtonsHomeSection(state: AppState) {
+    val buttons = webCustomButtons(state, "home")
+    if (buttons.isEmpty()) return
+    Column {
+        Text("Quick Links", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NavyText)
+        Spacer(Modifier.height(11.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            buttons.forEach { b ->
+                PopularToolCard(
+                    PopTool(
+                        b.title,
+                        when (b.action) {
+                            "page" -> "Tap to read"
+                            "route" -> "Tap to open"
+                            else -> "Tap to open link"
+                        },
+                        customIconKind(b.icon), Color(0xFF6D28D9)
+                    ) { openCustomButton(it, b) },
+                    Modifier.fillMaxWidth()
+                ) { openCustomButton(state, b) }
+            }
+        }
     }
 }
 
@@ -857,15 +1144,39 @@ fun AllToolsScreen(state: AppState) {
     val pdfTools = pdfCatalog()
     val imageTools = imageCatalog()
     val converters = converterCatalog()
-    val earnTools = earnCatalog()
-    val fileTools = fileCatalog()
+    // Earn cards bhi apne-apne Feature Control switch se band hote
+    // hain (sidebar ke saath-saath yahan se bhi pravesh band).
+    val earnTools = earnCatalog().filter { t ->
+        when (t.name) {
+            "Tasks & Earn" -> state.featureCfg?.tasksEnabled != false
+            "Coins" -> state.coinEnabled != false
+            "Bonus Code" -> state.featureCfg?.bonusEnabled != false
+            "Spin & Earn" -> state.featureCfg?.spinEnabled != false
+            else -> true
+        }
+    }
+    // File Share switch band ho to All Tools se card bhi gayab
+    // (sidebar wala pravesh App.kt me band hota hai).
+    val fileTools = if (state.fileShareEnabled == false) emptyList() else fileCatalog()
+    // Admin custom buttons — All Tools placement wale.
+    val customTools = webCustomButtons(state, "tools").map { b ->
+        ToolCardDef(
+            b.title, "", "More", customIconKind(b.icon), Color(0xFF6D28D9),
+            desc = when (b.action) {
+                "page" -> "Tap to read"
+                "route" -> "Tap to open"
+                else -> "Tap to open link"
+            }
+        ) { st -> openCustomButton(st, b) }
+    }
     val sections = listOf(
         SectionDef("QR & Barcode Tools", "QR Tools", qrTools),
         SectionDef("PDF Tools", "PDF Tools", pdfTools),
         SectionDef("Image Tools", "Image Tools", imageTools),
         SectionDef("Converters & Calculators", "Converters", converters),
         SectionDef("File Tools", "More", fileTools),
-        SectionDef("Earn & Rewards", "More", earnTools)
+        SectionDef("Earn & Rewards", "More", earnTools),
+        SectionDef("Quick Links", "More", customTools)
     )
     val anyVisible = sections
         .filter { chip == "All Tools" || chip == "More" || it.chipKey == chip }
@@ -2662,6 +2973,7 @@ fun SpinScreen(state: AppState) {
                                 // spin, roz webSpinAdDailyCap tak.
                                 val coinCfg = snap?.cfg?.coins ?: CoinWebConfig()
                                 val adFlowAvailable = coinCfg.enabled &&
+                                    coinCfg.webSpinAdEnabled &&
                                     coinCfg.adSpinSmartlinkUrl.isNotBlank()
                                 when {
                                     adToken != null -> {
@@ -2826,7 +3138,11 @@ fun SpinScreen(state: AppState) {
                             }
                         }
                         Text(
-                            "Every spin is decided and credited by the same rules as the Android app — the result is saved first, then the wheel lands on it. Winnings go straight to your wallet.",
+                            // Admin ka likha note (settings spinPageNoteText)
+                            // ho to wahi; warna bana-hua default.
+                            (snapshot?.cfg?.spinPageNoteText ?: state.featureCfg?.spinPageNoteText)
+                                ?.takeIf { it.isNotBlank() }
+                                ?: "Every spin is decided and credited by the same rules as the Android app — the result is saved first, then the wheel lands on it. Winnings go straight to your wallet.",
                             fontSize = 11.5.sp, color = MutedText
                         )
                     }
@@ -2896,13 +3212,15 @@ fun WalletScreen(state: AppState) {
                         }
                     }
                 }
-                Button(
-                    onClick = {
-                        if (state.user == null) state.navigate(Screen.Login) else showWithdraw = true
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                ) { Text("Withdraw", fontSize = 13.sp) }
+                if (state.featureCfg?.withdrawEnabled != false) {
+                    Button(
+                        onClick = {
+                            if (state.user == null) state.navigate(Screen.Login) else showWithdraw = true
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                    ) { Text("Withdraw", fontSize = 13.sp) }
+                }
             }
         }
         if (state.user == null) {
@@ -2969,7 +3287,9 @@ fun WalletScreen(state: AppState) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(11.dp), modifier = Modifier.fillMaxWidth()) {
                     WalletAction("Add Money", IconKind.Download, Modifier.weight(1f)) { showTopup = true }
-                    WalletAction("Withdraw", IconKind.Wallet, Modifier.weight(1f)) { showWithdraw = true }
+                    if (state.featureCfg?.withdrawEnabled != false) {
+                        WalletAction("Withdraw", IconKind.Wallet, Modifier.weight(1f)) { showWithdraw = true }
+                    }
                     WalletAction("Transactions", IconKind.FileText, Modifier.weight(1f)) {
                         scopeToastHistory(state)
                     }

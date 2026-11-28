@@ -40,6 +40,7 @@ data class CoinWebConfig(
     val referralCoins: Int = 50,
     val spinCoinPrizeDailyCap: Int = 20,
     val webSpinAdDailyCap: Int = 10,
+    val webSpinAdEnabled: Boolean = true,
     val adSpinSmartlinkUrl: String = ""
 ) {
     fun costFor(type: String): Int = if (type == TYPE_AMAZON) amazonRedeemCoins else playRedeemCoins
