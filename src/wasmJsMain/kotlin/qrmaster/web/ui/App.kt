@@ -64,6 +64,7 @@ import qrmaster.web.data.ensureReferralProfile
 import qrmaster.web.data.fetchAppRelease
 import qrmaster.web.data.loadCoinBalance
 import qrmaster.web.data.loadWebConfig
+import qrmaster.web.data.loadWebConfigStrict
 
 enum class Screen {
     Dashboard, AllTools, QrGenerator, PdfConverter, Spin, Wallet, Coins, Tasks,
@@ -156,6 +157,18 @@ class AppState {
     suspend fun loadFeatureCfg() {
         if (featureCfg != null) return
         featureCfg = try { loadWebConfig(null) } catch (e: Exception) { null }
+    }
+
+    // Live refresh (khule tab ka ~45s poll): taaza config asal me
+    // mile to featureCfg + coin/file-share switches ek saath badal
+    // jate hain — Admin ka maintenance/feature switch bina refresh
+    // ke lag jata hai. Fetch fail ho to last-known config hi chalta
+    // hai (kuch nahi badalta).
+    suspend fun refreshFeatureCfg() {
+        val cfg = try { loadWebConfigStrict(null) } catch (e: Exception) { null } ?: return
+        featureCfg = cfg
+        coinEnabled = cfg.coins.enabled
+        fileShareEnabled = cfg.fileShareEnabled
     }
 
     // Header coin chip ka balance (users/{uid}.coins — app ke saath
@@ -410,6 +423,18 @@ fun App() {
         state.loadCoinEnabled()
         state.loadFileShareEnabled()
         state.loadFeatureCfg()
+    }
+    // Settings live-poll: tab khula rahe to settings/config har ~45s
+    // me dobara padha jata hai — Admin ka maintenance/feature switch
+    // bina manual refresh ke turant lag jata hai (aur band karne par
+    // site khud wapas bhi aa jati hai). Ek chhota doc read per poll;
+    // poll fail ho to last-known config, site is wajah se kabhi
+    // nahi girti.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(45_000)
+            try { state.refreshFeatureCfg() } catch (e: Exception) { }
+        }
     }
     LaunchedEffect(state.user) {
         state.refreshCoinBalance()

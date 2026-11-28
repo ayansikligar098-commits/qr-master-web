@@ -833,6 +833,19 @@ suspend fun loadWebConfig(token: String?): WebConfig {
         is DocFetch.Found -> r.fields
         else -> return WebConfig()
     }
+    return parseWebConfig(fields)
+}
+
+/** Live-poll ke liye sakht roop: doc asal me mile tabhi taaza config,
+ *  warna null — bulane wala apni last-known config hi rakhta hai
+ *  (kharab network par purani settings se aage badhna hai, defaults
+ *  par girna nahi). */
+suspend fun loadWebConfigStrict(token: String?): WebConfig? {
+    val r = fsGetDoc("settings/config", token)
+    return if (r is DocFetch.Found) parseWebConfig(r.fields) else null
+}
+
+private fun parseWebConfig(fields: JsonObject): WebConfig {
     val numRaw = HashMap<String, Double>()
     for ((k, _) in fields) fields.eDouble(k)?.let { numRaw[k] = it }
 
