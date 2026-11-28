@@ -39,3 +39,35 @@ self.addEventListener('fetch', function (e) {
         return res;
     })());
 });
+
+// ── Web Push (Admin v0.11) ──────────────────────────────────────────
+// Worker asal encrypted push bhejta hai; yahan sirf use dikhana aur
+// click par sahi page kholna hai. Payload: {title, body, link, tag}.
+self.addEventListener('push', function (e) {
+    var data = {};
+    try { data = e.data ? e.data.json() : {}; } catch (err) { data = {}; }
+    var title = data.title || 'Kitnook';
+    var opts = {
+        body: data.body || '',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: data.tag || 'kitnook-notice',
+        data: { url: data.link || '/' }
+    };
+    e.waitUntil(self.registration.showNotification(title, opts));
+});
+
+self.addEventListener('notificationclick', function (e) {
+    e.notification.close();
+    var url = (e.notification.data && e.notification.data.url) || '/';
+    e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+        for (var i = 0; i < list.length; i++) {
+            var c = list[i];
+            if ('focus' in c) {
+                try { c.navigate(url); } catch (err) {}
+                return c.focus();
+            }
+        }
+        if (clients.openWindow) return clients.openWindow(url);
+    }));
+});

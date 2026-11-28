@@ -152,3 +152,76 @@ external fun startRazorpayCheckout(optsJson: String)
 
 @JsFun("() => { return window.__qmRzp || ''; }")
 external fun pollRazorpay(): String
+
+/**
+ * Web Push subscribe bridge (Admin v0.11). Permission + PushManager
+ * subscription browser ka kaam hai; natija window.__qmPush par JSON
+ * me milta hai aur [pollPushSubscribe] se poll hota hai:
+ * {state:'pending'|'ok'|'denied'|'unsupported'|'error', sub:'<json>'}
+ * Subscription ko server par bhejna PushApi ka kaam hai — ye bridge
+ * khud kuch grant nahi karta.
+ */
+@JsFun(
+    """
+(vapidKey) => {
+  window.__qmPush = JSON.stringify({ state: 'pending' });
+  (async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        window.__qmPush = JSON.stringify({ state: 'unsupported' });
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        window.__qmPush = JSON.stringify({ state: 'denied' });
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const b64 = vapidKey.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+      const keyBytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes });
+      }
+      window.__qmPush = JSON.stringify({ state: 'ok', sub: JSON.stringify(sub.toJSON()) });
+    } catch (e) {
+      window.__qmPush = JSON.stringify({ state: 'error' });
+    }
+  })();
+}
+"""
+)
+external fun startPushSubscribe(vapidKey: String)
+
+@JsFun("() => { return window.__qmPush || ''; }")
+external fun pollPushSubscribe(): String
+
+/** Web Push unsubscribe bridge — natija {state, endpoint} JSON. */
+@JsFun(
+    """
+() => {
+  window.__qmPushOff = JSON.stringify({ state: 'pending' });
+  (async () => {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (!sub) { window.__qmPushOff = JSON.stringify({ state: 'none' }); return; }
+      const ep = sub.endpoint;
+      await sub.unsubscribe();
+      window.__qmPushOff = JSON.stringify({ state: 'ok', endpoint: ep });
+    } catch (e) {
+      window.__qmPushOff = JSON.stringify({ state: 'error' });
+    }
+  })();
+}
+"""
+)
+external fun startPushUnsubscribe()
+
+@JsFun("() => { return window.__qmPushOff || ''; }")
+external fun pollPushUnsubscribe(): String
+
+/** Notification permission ki maujooda haalat: granted/denied/default/unsupported. */
+@JsFun("() => { try { return ('Notification' in window) ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; } }")
+external fun pushPermissionState(): String

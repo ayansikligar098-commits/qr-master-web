@@ -707,10 +707,27 @@ fun HistoryScreen(state: AppState) {
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
+/** Push bridge ka natija poll karo — 'pending' na rahe tab tak. */
+private suspend fun awaitPushResult(poll: () -> String, tries: Int = 40): JsonObject? {
+    repeat(tries) {
+        val raw = poll()
+        if (raw.isNotBlank()) {
+            val o = try { Json.parseToJsonElement(raw).jsonObject } catch (e: Exception) { null }
+            val st = o?.get("state")?.jsonPrimitive?.content
+            if (o != null && st != null && st != "pending") return o
+        }
+        delay(500)
+    }
+    return null
+}
+
 @Composable
 fun NotificationsScreen(state: AppState) {
     var announcement by remember { mutableStateOf<Pair<String, String>?>(null) }
     var webNotice by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    // Browser push (Web Push): off / on / working / denied / unsupported / error
+    var pushState by remember { mutableStateOf("checking") }
+    val pushScope = rememberCoroutineScope()
     var requests by remember { mutableStateOf<List<qrmaster.web.data.MyRequest>>(emptyList()) }
     var history by remember { mutableStateOf<List<HistoryItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -734,6 +751,27 @@ fun NotificationsScreen(state: AppState) {
         state.notifDot = announcement != null ||
             requests.any { it.status.equals("pending", ignoreCase = true) } ||
             history.any { it.status.equals("pending", ignoreCase = true) }
+    }
+
+    // Browser push ki shuruaati haalat: permission pehle se granted
+    // ho to subscription ko server se chup-chaap sync kar do (browser
+    // dobara nahi poochta), taaki "ON" sach me ON ho.
+    LaunchedEffect(state.user) {
+        when (pushPermissionState()) {
+            "unsupported" -> pushState = "unsupported"
+            "denied" -> pushState = "denied"
+            "granted" -> {
+                if (state.user == null) { pushState = "off"; return@LaunchedEffect }
+                pushState = "working"
+                startPushSubscribe(qrmaster.web.data.PushApi.VAPID_PUBLIC_KEY)
+                val o = awaitPushResult({ pollPushSubscribe() })
+                val st = o?.get("state")?.jsonPrimitive?.content
+                val sub = o?.get("sub")?.jsonPrimitive?.content
+                pushState = if (st == "ok" && sub != null &&
+                    qrmaster.web.data.PushApi.subscribe(sub)) "on" else "off"
+            }
+            else -> pushState = "off"
+        }
     }
 
     ToolPage(IconKind.Bell, "Notifications", "Announcements and your latest account updates.") {
@@ -764,6 +802,67 @@ fun NotificationsScreen(state: AppState) {
                                 }
                             )
                         }
+                    }
+                }
+            }
+        }
+        item {
+            WhiteCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        QrIcon(IconKind.Bell, Color(0xFF7C3AED), size = 19.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browser Notifications", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    }
+                    Text(
+                        when (pushState) {
+                            "on" -> "Notifications are ON in this browser. Kitnook updates will reach you even when this site is closed."
+                            "denied" -> "Notifications are blocked in this browser. To receive updates, allow notifications for this site from the browser's site settings."
+                            "unsupported" -> "This browser does not support notifications."
+                            "error" -> "Something went wrong. Please try again."
+                            "working" -> "Working…"
+                            else -> "Get Kitnook updates as browser notifications, even when this site is closed."
+                        },
+                        fontSize = 13.sp, color = MutedText
+                    )
+                    if (state.user == null) {
+                        Text("Login to turn on browser notifications.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PurplePrimary)
+                    } else if (pushState == "off" || pushState == "error") {
+                        Button(
+                            onClick = {
+                                pushScope.launch {
+                                    pushState = "working"
+                                    startPushSubscribe(qrmaster.web.data.PushApi.VAPID_PUBLIC_KEY)
+                                    val o = awaitPushResult({ pollPushSubscribe() })
+                                    val st = o?.get("state")?.jsonPrimitive?.content
+                                    val sub = o?.get("sub")?.jsonPrimitive?.content
+                                    pushState = when {
+                                        st == "ok" && sub != null ->
+                                            if (qrmaster.web.data.PushApi.subscribe(sub)) "on" else "error"
+                                        st == "denied" -> "denied"
+                                        st == "unsupported" -> "unsupported"
+                                        else -> "error"
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                        ) { Text("Turn On Notifications") }
+                    } else if (pushState == "on") {
+                        OutlinedButton(
+                            onClick = {
+                                pushScope.launch {
+                                    pushState = "working"
+                                    startPushUnsubscribe()
+                                    val o = awaitPushResult({ pollPushUnsubscribe() })
+                                    val st = o?.get("state")?.jsonPrimitive?.content
+                                    val ep = o?.get("endpoint")?.jsonPrimitive?.content
+                                    if (ep != null) qrmaster.web.data.PushApi.unsubscribe(ep)
+                                    pushState = if (st == "ok" || st == "none") "off" else "error"
+                                }
+                            }
+                        ) { Text("Turn Off") }
+                    } else if (pushState == "working") {
+                        CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.size(22.dp))
                     }
                 }
             }
