@@ -23,9 +23,6 @@
 /og-image.png
   Cache-Control: public, max-age=2592000
 
-/bgmodel/resources.json
-  Cache-Control: public, max-age=86400
-
 /bgmodel/*
   Cache-Control: public, max-age=31536000, immutable
 
