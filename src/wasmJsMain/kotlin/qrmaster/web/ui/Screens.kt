@@ -1089,7 +1089,8 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("N-Up Print", "", "PDF Tools", IconKind.Grid, Color(0xFF059669), desc = "Fit 2 or 4 pages on one A4 sheet — save paper") { it.openPdf("N-Up Print") },
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
-        ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") }
+        ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
+        ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") }
     )
 fun imageCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Image Tools", "", "Image Tools", IconKind.Image, Color(0xFF16A34A), desc = "All image tools in one place") { it.navigate(Screen.ImageTools) },
@@ -1744,7 +1745,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -1836,7 +1837,8 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("Organize PDF", IconKind.Swap, Color(0xFF0D9488)),
                     Triple("Sign PDF", IconKind.Edit, Color(0xFFD97706)),
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
-                    Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF))
+                    Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
+                    Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E))
                 ).forEach { (name, icon, color) ->
                     Column(
                         Modifier.width(118.dp).height(96.dp)
@@ -2074,6 +2076,10 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Turns the PDF's text into an editable Word (.docx) file — the file never leaves your browser. Layout, images and tables are not kept; the text comes out as clean paragraphs. Scanned image-only PDFs have no text to convert.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "PDF to Text" -> {
+                            Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Sign PDF" -> {
                             Text("Your signature is stamped onto the PDF — the file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2168,6 +2174,7 @@ fun PdfConverterScreen(state: AppState) {
                             "Sign PDF" -> "Sign PDF"
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
+                            "PDF to Text" -> "Convert to Text"
                             else -> "Process"
                         },
                         enabled = files.isNotEmpty() && (selectedTool != "Merge PDF" || files.size >= 2)
@@ -2312,6 +2319,17 @@ fun PdfConverterScreen(state: AppState) {
                                     resultMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                                     statusText = "Converted ${res.asyncStr("pages")} page(s) to Word — download the .docx file."
                                     recordHistory("PDF to Word", "PDF converted to Word", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "PDF to Text" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("pdfToText", "{\"pdf\":\"$b64\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = "extracted.txt"
+                                    resultMime = "text/plain"
+                                    statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — download the .txt file."
+                                    recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
                                 }
                             }
                             "PDF to Images" -> scope.launch {

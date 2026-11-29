@@ -612,6 +612,60 @@
                     if (!hasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
                     var wbytes = qmBuildDocx(wparas);
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(wbytes), pages: wtotal, paragraphs: wparas.length });
+                } else if (op === 'pdfToText') {
+                    // PDF to Text: same pdf.js text extraction as PDF to
+                    // Word, but the output is a plain .txt file — one
+                    // paragraph per blank-line-separated block, with a
+                    // "----- Page N -----" marker between pages. Made for
+                    // copying text out of a PDF (forms, letters, notices)
+                    // without retyping. Scanned image-only PDFs have no
+                    // selectable text and get a clear error, not an empty
+                    // file.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var tpdf = await qmGetJsDoc(args.pdf);
+                    var tparts = [], ttotal = 0, tchars = 0;
+                    for (var tp = 1; tp <= tpdf.numPages; tp++) {
+                        var tpage = await tpdf.getPage(tp);
+                        var ttc = await tpage.getTextContent();
+                        var titems = [];
+                        ttc.items.forEach(function (it) {
+                            if (!it.str || !it.str.trim()) return;
+                            var ttr = it.transform || [0, 0, 0, 0, 0, 0];
+                            titems.push({ str: it.str, x: ttr[4] || 0, y: ttr[5] || 0 });
+                        });
+                        titems.sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); });
+                        var tlines = [];
+                        titems.forEach(function (it) {
+                            var tln = null;
+                            for (var tli = 0; tli < tlines.length; tli++) {
+                                if (Math.abs(tlines[tli].y - it.y) <= 3) { tln = tlines[tli]; break; }
+                            }
+                            if (!tln) { tln = { y: it.y, items: [] }; tlines.push(tln); }
+                            tln.items.push(it);
+                        });
+                        tlines.sort(function (a, b) { return b.y - a.y; });
+                        var tparas = [], tcur = null, tprevY = null;
+                        tlines.forEach(function (ln) {
+                            ln.items.sort(function (a, b) { return a.x - b.x; });
+                            var ttxt = '';
+                            ln.items.forEach(function (it) {
+                                if (ttxt && !ttxt.endsWith(' ') && it.str.charAt(0) !== ' ') ttxt += ' ';
+                                ttxt += it.str;
+                            });
+                            var tgap = (tprevY === null) ? 0 : (tprevY - ln.y);
+                            if (tcur === null || tgap > 22) { tcur = []; tparas.push(tcur); }
+                            tcur.push(ttxt);
+                            tprevY = ln.y;
+                        });
+                        if (tp > 1) tparts.push('----- Page ' + tp + ' -----');
+                        tparas.forEach(function (para) { tparts.push(para.join('\n')); });
+                        ttotal++;
+                    }
+                    var ttext = tparts.join('\n\n').replace(/[ \t]+\n/g, '\n').trim();
+                    if (!ttext) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
+                    tchars = ttext.length;
+                    var tbytes = new TextEncoder().encode(ttext);
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(tbytes), pages: ttotal, chars: tchars });
                 } else if (op === 'appendTo') {
                     // Append every page of pdf2 to pdf (the PDF Editor's
                     // "Add pages from another PDF": the combined document
