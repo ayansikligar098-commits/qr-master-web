@@ -1716,6 +1716,9 @@ fun PdfConverterScreen(state: AppState) {
     var resultB64 by remember { mutableStateOf<String?>(null) }
     var resultName by remember { mutableStateOf("output.pdf") }
     var resultMime by remember { mutableStateOf("application/pdf") }
+    // Plain-text result (PDF to Text only): shown so the user can copy the
+    // extracted text straight into a form instead of downloading a file.
+    var resultText by remember { mutableStateOf<String?>(null) }
     var pageImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var pageBitmaps by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
     var pageCount by remember { mutableStateOf<Int?>(null) }
@@ -1756,6 +1759,7 @@ fun PdfConverterScreen(state: AppState) {
         signFiles = emptyList()
         resultB64 = null; pageImages = emptyList(); pageCount = null
         resultMime = "application/pdf"
+        resultText = null
         statusText = null; errorText = null
         orgOrder = emptyList()
     }
@@ -2182,6 +2186,7 @@ fun PdfConverterScreen(state: AppState) {
                         busy = busy
                     ) {
                         resultB64 = null; pageImages = emptyList()
+                        resultText = null
                         when (selectedTool) {
                             "Merge PDF" -> scope.launch {
                                 busy = true
@@ -2328,7 +2333,8 @@ fun PdfConverterScreen(state: AppState) {
                                     resultB64 = res.asyncStr("b64")
                                     resultName = "extracted.txt"
                                     resultMime = "text/plain"
-                                    statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — download the .txt file."
+                                    resultText = b64Decode(res.asyncStr("b64"))?.decodeToString()
+                                    statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — download the .txt file or copy the text."
                                     recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
                                 }
                             }
@@ -2388,6 +2394,16 @@ fun PdfConverterScreen(state: AppState) {
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
                             modifier = Modifier.fillMaxWidth().height(46.dp)
                         ) { Text("Download $resultName", fontWeight = FontWeight.SemiBold) }
+                    }
+                    if (resultText != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val ok = copyTextToClipboard(resultText!!)
+                                state.toast(if (ok) "Text copied to clipboard" else "Copy didn't work — download the .txt file instead")
+                            },
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) { Text("Copy text", fontWeight = FontWeight.SemiBold) }
                     }
                     pageImages.forEachIndexed { i, url ->
                         val bmp = pageBitmaps[i]
