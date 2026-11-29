@@ -2334,7 +2334,8 @@ fun PdfConverterScreen(state: AppState) {
                                     resultName = "extracted.txt"
                                     resultMime = "text/plain"
                                     resultText = b64Decode(res.asyncStr("b64"))?.decodeToString()
-                                    statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — download the .txt file or copy the text."
+                                    val chars = resultText?.length ?: 0
+                                    statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — $chars characters — download the .txt file or copy the text."
                                     recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
                                 }
                             }
