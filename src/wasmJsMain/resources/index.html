@@ -695,7 +695,7 @@
                     // file.
                     if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
                     var tpdf = await qmGetJsDoc(args.pdf);
-                    var tparts = [], ttotal = 0, tchars = 0;
+                    var tparts = [], ttotal = 0, tchars = 0, tHasText = false;
                     for (var tp = 1; tp <= tpdf.numPages; tp++) {
                         var tpage = await tpdf.getPage(tp);
                         var ttc = await tpage.getTextContent();
@@ -730,11 +730,16 @@
                             tprevY = ln.y;
                         });
                         if (tp > 1) tparts.push('----- Page ' + tp + ' -----');
-                        tparas.forEach(function (para) { tparts.push(para.join('\n')); });
+                        tparas.forEach(function (para) { var pj = para.join('\n'); if (pj.trim()) tHasText = true; tparts.push(pj); });
                         ttotal++;
                     }
                     var ttext = tparts.join('\n\n').replace(/[ \t]+\n/g, '\n').trim();
-                    if (!ttext) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
+                    // The "----- Page N -----" markers alone must not count
+                    // as extracted text: a multi-page image-only PDF used to
+                    // report "18 characters" (just the Page 2 marker) and
+                    // download a .txt with no real content. Only real
+                    // paragraph text counts.
+                    if (!tHasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
                     tchars = ttext.length;
                     var tbytes = new TextEncoder().encode(ttext);
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(tbytes), pages: ttotal, chars: tchars });
