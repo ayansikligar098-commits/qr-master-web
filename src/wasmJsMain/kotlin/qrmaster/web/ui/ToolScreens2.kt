@@ -349,11 +349,13 @@ fun ResizeImageScreen(state: AppState) {
                             tw = widthIn.toIntOrNull() ?: 0
                             th = heightIn.toIntOrNull() ?: 0
                             if (tw < 1 || th < 1) { state.toast("Enter valid dimensions"); return@PrimaryToolButton }
+                            if (tw > 10_000 || th > 10_000) { state.toast("That size is too large — width and height must be 10,000 px or less."); return@PrimaryToolButton }
                         } else {
                             val dpiV = (dpiIn.toIntOrNull() ?: 300).coerceIn(10, 2400)
                             tw = physToPx(physW, physUnit, dpiV)
                             th = physToPx(physH, physUnit, dpiV)
                             if (tw < 1 || th < 1) { state.toast("Enter the print width and height"); return@PrimaryToolButton }
+                            if (tw > 10_000 || th > 10_000) { state.toast("That size is too large — width and height must be 10,000 px or less."); return@PrimaryToolButton }
                         }
                         busy = true
                         scope.launch {
