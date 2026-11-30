@@ -1320,12 +1320,20 @@
         })();
     };
 
-    // ── PDF compression (Pi7-style: re-encode embedded images only) ──────
-    // Text, fonts, vector graphics and page layout are NOT touched: only
-    // image XObject streams are decoded, re-encoded as smaller JPEGs and
-    // swapped back into the same document, which is then re-saved with
-    // object streams. Images with transparency masks (SMask) or non-8-bit
-    // data are skipped and counted, never silently mangled.
+    // ── PDF compression (quality-first) ──────────────────────────────────
+    // Default (no target): lossless wins first — junk that never renders
+    // (XMP metadata stream, page thumbnails, PieceInfo) is stripped and
+    // the document is re-saved with object streams. Embedded images are
+    // re-encoded as JPEG at quality 0.92 and downscaled ONLY when their
+    // effective resolution at the placed size exceeds 300 DPI (print
+    // quality) — never upscaled, never below print quality. Text, fonts,
+    // vector graphics and layout are NOT touched and stay selectable.
+    // Images with transparency masks (SMask), non-8-bit data, PNG
+    // predictors or colour spaces other than DeviceRGB/DeviceGray are
+    // skipped and counted, never silently mangled.
+    // With a target size, stronger steps are tried until the target is
+    // approached (previous behaviour), and the achieved size is reported
+    // honestly.
     window.__qmCompressProgress = '';
     window.__qmPdfCompress = function (b64, targetBytes) {
         var key = 'pdfzip';
@@ -1339,115 +1347,372 @@
                 // Fail fast on corrupt / encrypted input.
                 var probe = await PDFLib.PDFDocument.load(srcBytes.slice(), { ignoreEncryption: false });
                 if (probe.isEncrypted) throw new Error('This PDF is password-protected and cannot be compressed.');
+                var PDFDocument = PDFLib.PDFDocument;
+                function PN(n) { return PDFLib.PDFName.of(n); }
 
-                async function attempt(quality, scale) {
-                    var doc = await PDFLib.PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
-                    var ctx = doc.context;
-                    var replaced = 0, skipped = 0, seen = {};
-                    for (var pi = 0; pi < doc.getPageCount(); pi++) {
-                        var page = doc.getPage(pi);
-                        var resources = page.node.Resources();
-                        if (!resources) continue;
-                        var xobjects = resources.lookup(PDFLib.PDFName.of('XObject'), PDFLib.PDFDict);
-                        if (!xobjects) continue;
-                        var keys = xobjects.keys();
-                        for (var ki = 0; ki < keys.length; ki++) {
-                            var ref = xobjects.get(keys[ki]);
-                            if (!ref || seen[ref.tag]) continue;
-                            seen[ref.tag] = true;
-                            var obj = ctx.lookup(ref);
-                            if (!obj || !obj.dict) continue;
-                            var dict = obj.dict;
-                            function dname(n) { var v = dict.get(PDFLib.PDFName.of(n)); return v ? v.decodeText ? v.decodeText() : ('' + v) : ''; }
-                            function dnum(n) { var v = dict.get(PDFLib.PDFName.of(n)); return v && v.asNumber ? v.asNumber() : 0; }
-                            if (('' + dict.get(PDFLib.PDFName.of('Subtype'))) !== '/Image') continue;
-                            var w0 = dnum('Width'), h0 = dnum('Height');
-                            if (!w0 || !h0) continue;
-                            if (dict.get(PDFLib.PDFName.of('SMask'))) { skipped++; continue; }
-                            if (dnum('BitsPerComponent') && dnum('BitsPerComponent') !== 8) { skipped++; continue; }
-                            var parms = dict.get(PDFLib.PDFName.of('DecodeParms'));
-                            if (parms && parms.get && parms.get(PDFLib.PDFName.of('Predictor'))) {
-                                var pred = parms.get(PDFLib.PDFName.of('Predictor'));
-                                if (pred && pred.asNumber && pred.asNumber() > 1) { skipped++; continue; }
+                // Strip data that never renders. Attachments, document
+                // info, links and form data are user content — kept.
+                function stripJunk(doc) {
+                    try { doc.catalog.delete(PN('Metadata')); } catch (e) {}
+                    try { doc.catalog.delete(PN('PieceInfo')); } catch (e) {}
+                    for (var i = 0; i < doc.getPageCount(); i++) {
+                        var node = doc.getPage(i).node;
+                        try { node.delete(PN('Thumb')); } catch (e) {}
+                        try { node.delete(PN('PieceInfo')); } catch (e) {}
+                    }
+                }
+
+                // Decoded bytes of a stream (content streams are Flate).
+                async function streamBytes(stream) {
+                    if (!stream || !stream.getContents) return null;
+                    try {
+                        if (typeof PDFLib.decodePDFRawStream === 'function') {
+                            return PDFLib.decodePDFRawStream(stream).getContents();
+                        }
+                    } catch (e) {}
+                    var raw = stream.getContents();
+                    var filter = '' + (stream.dict ? stream.dict.get(PN('Filter')) : '');
+                    if (filter.indexOf('FlateDecode') >= 0) {
+                        try {
+                            var buf = await new Response(
+                                new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))
+                            ).arrayBuffer();
+                            return new Uint8Array(buf);
+                        } catch (e) { return null; }
+                    }
+                    return raw;
+                }
+
+                // PDF matrix product t1 × t2 for [a b c d e f] matrices
+                // (x' = a·x + c·y + e, y' = b·x + d·y + f).
+                function matMul(t1, t2) {
+                    return [
+                        t1[0] * t2[0] + t1[1] * t2[2],
+                        t1[0] * t2[1] + t1[1] * t2[3],
+                        t1[2] * t2[0] + t1[3] * t2[2],
+                        t1[2] * t2[1] + t1[3] * t2[3],
+                        t1[4] * t2[0] + t1[5] * t2[2] + t2[4],
+                        t1[4] * t2[1] + t1[5] * t2[3] + t2[5]
+                    ];
+                }
+
+                // Minimal content-stream tokenizer: literal/hex strings
+                // and inline-image data are collapsed so their bytes can
+                // never be mistaken for operators.
+                function tokenize(text) {
+                    var tokens = [];
+                    var i = 0, n = text.length;
+                    function isDelim(c) { return c === '/' || c === '[' || c === ']' || c === '<' || c === '>' || c === '(' || c === ')' || c === '{' || c === '}' || c === '%' || /\s/.test(c); }
+                    while (i < n) {
+                        var ch = text[i];
+                        if (ch === '%') { while (i < n && text[i] !== '\n' && text[i] !== '\r') i++; continue; }
+                        if (ch === '(') {
+                            var depth = 1; i++;
+                            while (i < n && depth > 0) {
+                                if (text[i] === '\\') { i += 2; continue; }
+                                if (text[i] === '(') depth++;
+                                else if (text[i] === ')') depth--;
+                                i++;
                             }
-                            // Decode the source image pixels:
-                            // DCTDecode streams are plain JPEG files; FlateDecode
-                            // 8-bit DeviceRGB/Gray streams are zlib'd raw pixels.
-                            var filter = '' + dict.get(PDFLib.PDFName.of('Filter'));
-                            var raw = obj.getContents ? obj.getContents() : null;
-                            if (!raw) { skipped++; continue; }
-                            var img = null;
-                            try {
-                                if (filter.indexOf('DCTDecode') >= 0) {
-                                    var blob = new Blob([raw], { type: 'image/jpeg' });
-                                    img = await createImageBitmap(blob);
-                                } else if (filter.indexOf('FlateDecode') >= 0 || filter === '' || filter === 'undefined') {
-                                    var pixels = raw;
-                                    if (filter.indexOf('FlateDecode') >= 0) {
-                                        var inflated = await new Response(
-                                            new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))
-                                        ).arrayBuffer();
-                                        pixels = new Uint8Array(inflated);
-                                    }
-                                    var cs = '' + dict.get(PDFLib.PDFName.of('ColorSpace'));
-                                    var comps = cs.indexOf('DeviceGray') >= 0 ? 1 : 3;
-                                    if (pixels.length < w0 * h0 * comps) { skipped++; continue; }
-                                    var idata = new ImageData(w0, h0);
-                                    for (var px = 0, n = w0 * h0; px < n; px++) {
-                                        if (comps === 1) {
-                                            idata.data[px * 4] = idata.data[px * 4 + 1] = idata.data[px * 4 + 2] = pixels[px];
-                                        } else {
-                                            idata.data[px * 4] = pixels[px * 3];
-                                            idata.data[px * 4 + 1] = pixels[px * 3 + 1];
-                                            idata.data[px * 4 + 2] = pixels[px * 3 + 2];
+                            tokens.push({ t: 'x' }); continue;
+                        }
+                        if (ch === '<') {
+                            if (text[i + 1] === '<') { tokens.push({ t: 'op', v: '<<' }); i += 2; continue; }
+                            while (i < n && text[i] !== '>') i++;
+                            i++; tokens.push({ t: 'x' }); continue;
+                        }
+                        if (ch === '>') { tokens.push({ t: 'op', v: '>>' }); i += (text[i + 1] === '>') ? 2 : 1; continue; }
+                        if (ch === '[' || ch === ']') { tokens.push({ t: 'op', v: ch }); i++; continue; }
+                        if (ch === '/') {
+                            var j = i + 1;
+                            while (j < n && !isDelim(text[j])) j++;
+                            tokens.push({ t: 'name', v: text.slice(i, j) });
+                            i = j; continue;
+                        }
+                        if (/\s/.test(ch)) { i++; continue; }
+                        var k = i;
+                        while (k < n && !isDelim(text[k])) k++;
+                        var word = text.slice(i, k);
+                        if (/^[+-]?[0-9.]+$/.test(word) && !isNaN(Number(word))) tokens.push({ t: 'num', v: Number(word) });
+                        else tokens.push({ t: 'op', v: word });
+                        i = k;
+                    }
+                    return tokens;
+                }
+
+                // Walk every page's content stream (recursing into Form
+                // XObjects) tracking the CTM, and record the largest
+                // placed size in points for each image XObject. Used to
+                // compute effective DPI so downscaling only happens
+                // above print quality.
+                async function analyzePlacements(doc) {
+                    var placements = {};
+                    var ctx = doc.context;
+                    async function pageBytes(page) {
+                        var c = page.node.Contents();
+                        if (!c) return null;
+                        var looked = ctx.lookup(c);
+                        var parts = [];
+                        if (looked && looked.getContents) {
+                            var b = await streamBytes(looked);
+                            if (b) parts.push(b);
+                        } else if (looked && typeof looked.asArray === 'function') {
+                            var arr = looked.asArray();
+                            for (var i = 0; i < arr.length; i++) {
+                                var s = ctx.lookup(arr[i]);
+                                if (s && s.getContents) { var b2 = await streamBytes(s); if (b2) parts.push(b2); }
+                            }
+                        }
+                        if (!parts.length) return null;
+                        var total = 0;
+                        parts.forEach(function (p) { total += p.length; });
+                        var out = new Uint8Array(total), off = 0;
+                        parts.forEach(function (p) { out.set(p, off); off += p.length; });
+                        return out;
+                    }
+                    async function walk(bytes, resources, ctm, depth) {
+                        if (!bytes || depth > 5) return;
+                        var tokens = tokenize(new TextDecoder('latin1').decode(bytes));
+                        var xobjs = null;
+                        try { xobjs = resources ? resources.lookup(PN('XObject'), PDFLib.PDFDict) : null; } catch (e) {}
+                        var stack = [], ctmStack = [], cur = ctm, inInline = false;
+                        for (var ti = 0; ti < tokens.length; ti++) {
+                            var tok = tokens[ti];
+                            if (tok.t !== 'op') { if (!inInline) stack.push(tok); continue; }
+                            var op = tok.v;
+                            if (inInline) { if (op === 'EI') inInline = false; stack = []; continue; }
+                            if (op === 'BI') { inInline = true; stack = []; continue; }
+                            if (op === 'q') ctmStack.push(cur);
+                            else if (op === 'Q') { if (ctmStack.length) cur = ctmStack.pop(); }
+                            else if (op === 'cm') {
+                                var nums = [];
+                                for (var a = 0; a < stack.length; a++) if (stack[a].t === 'num') nums.push(stack[a].v);
+                                if (nums.length >= 6) { nums = nums.slice(nums.length - 6); cur = matMul(nums, cur); }
+                            } else if (op === 'Do' && xobjs) {
+                                var nm = null;
+                                for (var b = stack.length - 1; b >= 0; b--) if (stack[b].t === 'name') { nm = stack[b].v; break; }
+                                if (nm) {
+                                    var ref = null, obj = null;
+                                    try { ref = xobjs.get(PN(nm.slice(1))); obj = ref ? ctx.lookup(ref) : null; } catch (e) {}
+                                    if (obj && obj.dict) {
+                                        var sub = '' + obj.dict.get(PN('Subtype'));
+                                        if (sub === '/Image' && ref && ref.tag) {
+                                            var wp = Math.hypot(cur[0], cur[1]), hp = Math.hypot(cur[2], cur[3]);
+                                            var prev = placements[ref.tag];
+                                            if (wp > 0 && hp > 0 && (!prev || wp * hp > prev.wPt * prev.hPt)) {
+                                                placements[ref.tag] = { wPt: wp, hPt: hp };
+                                            }
+                                        } else if (sub === '/Form') {
+                                            var fm = [1, 0, 0, 1, 0, 0];
+                                            var marr = obj.dict.get(PN('Matrix'));
+                                            if (marr && typeof marr.asArray === 'function') {
+                                                var ma = marr.asArray(), tmp = [], okm = ma.length === 6;
+                                                for (var mi = 0; mi < ma.length; mi++) {
+                                                    if (ma[mi] && typeof ma[mi].asNumber === 'function') tmp.push(ma[mi].asNumber());
+                                                    else okm = false;
+                                                }
+                                                if (okm) fm = tmp;
+                                            }
+                                            var fres = null;
+                                            try { fres = ctx.lookup(obj.dict.get(PN('Resources')), PDFLib.PDFDict); } catch (e) {}
+                                            await walk(await streamBytes(obj), fres, matMul(fm, cur), depth + 1);
                                         }
-                                        idata.data[px * 4 + 3] = 255;
                                     }
-                                    img = await createImageBitmap(idata);
-                                } else { skipped++; continue; }
-                            } catch (de) { skipped++; continue; }
-                            var nw = Math.max(1, Math.round(w0 * scale));
-                            var nh = Math.max(1, Math.round(h0 * scale));
-                            var cv = document.createElement('canvas');
-                            cv.width = nw; cv.height = nh;
-                            var cx = cv.getContext('2d');
-                            cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, nw, nh);
-                            cx.drawImage(img, 0, 0, nw, nh);
-                            var outBlob = await new Promise(function (res) { cv.toBlob(res, 'image/jpeg', quality); });
-                            if (!outBlob) { skipped++; continue; }
-                            var outBytes = new Uint8Array(await outBlob.arrayBuffer());
-                            if (outBytes.length >= raw.length) { skipped++; continue; } // never grow an image
-                            dict.set(PDFLib.PDFName.of('Filter'), PDFLib.PDFName.of('DCTDecode'));
-                            dict.set(PDFLib.PDFName.of('Width'), PDFLib.PDFNumber.of(nw));
-                            dict.set(PDFLib.PDFName.of('Height'), PDFLib.PDFNumber.of(nh));
-                            dict.set(PDFLib.PDFName.of('ColorSpace'), PDFLib.PDFName.of('DeviceRGB'));
-                            dict.set(PDFLib.PDFName.of('BitsPerComponent'), PDFLib.PDFNumber.of(8));
-                            dict.delete(PDFLib.PDFName.of('DecodeParms'));
-                            dict.delete(PDFLib.PDFName.of('SMask'));
-                            var stream = PDFLib.PDFRawStream.of(dict, outBytes);
-                            ctx.assign(ref, stream);
-                            replaced++;
-                            window.__qmCompressProgress = 'Compressing images… (' + replaced + ' done)';
+                                }
+                            }
+                            stack = [];
                         }
                     }
-                    var saved = await doc.save({ useObjectStreams: true });
-                    return { bytes: saved, replaced: replaced, skipped: skipped };
+                    for (var pi = 0; pi < doc.getPageCount(); pi++) {
+                        var page = doc.getPage(pi);
+                        var res = null;
+                        try { res = page.node.Resources(); } catch (e) {}
+                        await walk(await pageBytes(page), res, [1, 0, 0, 1, 0, 0], 0);
+                    }
+                    return placements;
                 }
 
-                window.__qmCompressProgress = 'Rebuilding pages…';
-                var steps = [[0.8, 1], [0.65, 0.85], [0.5, 0.7], [0.38, 0.55], [0.3, 0.42]];
-                var best = null;
-                for (var si = 0; si < steps.length; si++) {
-                    var r = await attempt(steps[si][0], steps[si][1]);
-                    if (best === null || r.bytes.length < best.bytes.length) best = r;
-                    if (targetBytes > 0 && best.bytes.length <= targetBytes) break;
-                    if (r.replaced === 0) break; // no compressible images at all
+                // All image XObject refs: page resources plus, recursively,
+                // the resources of Form XObjects (deduplicated by ref).
+                function collectImageRefs(doc) {
+                    var refs = [], seenRefs = {};
+                    function scanResources(resources, depth) {
+                        if (!resources || depth > 5) return;
+                        var xobjects = null;
+                        try { xobjects = resources.lookup(PN('XObject'), PDFLib.PDFDict); } catch (e) {}
+                        if (!xobjects) return;
+                        var keys = xobjects.keys();
+                        for (var i = 0; i < keys.length; i++) {
+                            var ref = xobjects.get(keys[i]);
+                            if (!ref || !ref.tag) continue;
+                            var obj = doc.context.lookup(ref);
+                            if (!obj || !obj.dict) continue;
+                            var sub = '' + obj.dict.get(PN('Subtype'));
+                            if (sub === '/Image') {
+                                if (!seenRefs[ref.tag]) { seenRefs[ref.tag] = true; refs.push(ref); }
+                            } else if (sub === '/Form') {
+                                var resDict = null;
+                                try { resDict = doc.context.lookup(obj.dict.get(PN('Resources')), PDFLib.PDFDict); } catch (e) {}
+                                scanResources(resDict, depth + 1);
+                            }
+                        }
+                    }
+                    for (var pi = 0; pi < doc.getPageCount(); pi++) {
+                        var pres = null;
+                        try { pres = doc.getPage(pi).node.Resources(); } catch (e) {}
+                        scanResources(pres, 0);
+                    }
+                    return refs;
                 }
-                // Always compare against a plain re-save (structure-only win).
-                var plainDoc = await PDFLib.PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
-                var plainBytes = await plainDoc.save({ useObjectStreams: true });
-                if (best === null || plainBytes.length < best.bytes.length) {
-                    best = { bytes: plainBytes, replaced: 0, skipped: best ? best.skipped : 0 };
+
+                // Decode, re-encode and swap every processable image.
+                // mode.fixed: use the given quality/scale for all images
+                // (target-size ladder). Otherwise quality-first: quality
+                // 0.92, scale 1 unless effective DPI > 300.
+                async function processImages(doc, placements, mode) {
+                    var ctx = doc.context;
+                    var refs = collectImageRefs(doc);
+                    var replaced = 0, skipped = 0;
+                    for (var ri = 0; ri < refs.length; ri++) {
+                        var ref = refs[ri];
+                        var obj = ctx.lookup(ref);
+                        if (!obj || !obj.dict) continue;
+                        var dict = obj.dict;
+                        function dnum(n) { var v = dict.get(PN(n)); return v && v.asNumber ? v.asNumber() : 0; }
+                        var w0 = dnum('Width'), h0 = dnum('Height');
+                        if (!w0 || !h0) continue;
+                        if (dict.get(PN('SMask'))) { skipped++; continue; }
+                        if (dnum('BitsPerComponent') && dnum('BitsPerComponent') !== 8) { skipped++; continue; }
+                        var parms = dict.get(PN('DecodeParms'));
+                        if (parms && parms.get && parms.get(PN('Predictor'))) {
+                            var pred = parms.get(PN('Predictor'));
+                            if (pred && pred.asNumber && pred.asNumber() > 1) { skipped++; continue; }
+                        }
+                        var filter = '' + dict.get(PN('Filter'));
+                        var raw = obj.getContents ? obj.getContents() : null;
+                        if (!raw) { skipped++; continue; }
+                        var isDct = filter.indexOf('DCTDecode') >= 0;
+                        var isFlate = filter.indexOf('FlateDecode') >= 0 || filter === '' || filter === 'undefined';
+                        if (!isDct && !isFlate) { skipped++; continue; }
+                        var cs = '' + dict.get(PN('ColorSpace'));
+                        if (cs.indexOf('DeviceCMYK') >= 0) { skipped++; continue; }
+                        var img = null;
+                        try {
+                            if (isDct) {
+                                // DCTDecode streams are plain JPEG files.
+                                img = await createImageBitmap(new Blob([raw], { type: 'image/jpeg' }));
+                            } else {
+                                // FlateDecode 8-bit DeviceRGB/Gray streams
+                                // are zlib'd raw pixels.
+                                if (cs !== '' && cs !== 'undefined' && cs.indexOf('DeviceGray') < 0 && cs.indexOf('DeviceRGB') < 0) { skipped++; continue; }
+                                var pixels = raw;
+                                if (filter.indexOf('FlateDecode') >= 0) {
+                                    var inflated = await new Response(
+                                        new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))
+                                    ).arrayBuffer();
+                                    pixels = new Uint8Array(inflated);
+                                }
+                                var comps = cs.indexOf('DeviceGray') >= 0 ? 1 : 3;
+                                if (pixels.length < w0 * h0 * comps) { skipped++; continue; }
+                                var idata = new ImageData(w0, h0);
+                                for (var px = 0, npix = w0 * h0; px < npix; px++) {
+                                    if (comps === 1) {
+                                        idata.data[px * 4] = idata.data[px * 4 + 1] = idata.data[px * 4 + 2] = pixels[px];
+                                    } else {
+                                        idata.data[px * 4] = pixels[px * 3];
+                                        idata.data[px * 4 + 1] = pixels[px * 3 + 1];
+                                        idata.data[px * 4 + 2] = pixels[px * 3 + 2];
+                                    }
+                                    idata.data[px * 4 + 3] = 255;
+                                }
+                                img = await createImageBitmap(idata);
+                            }
+                        } catch (de) { skipped++; continue; }
+                        var quality, scale;
+                        if (mode.fixed) { quality = mode.quality; scale = mode.scale; }
+                        else {
+                            quality = 0.92; scale = 1;
+                            var pl = placements[ref.tag];
+                            if (pl && pl.wPt > 1 && pl.hPt > 1) {
+                                var dpi = Math.min(w0 / (pl.wPt / 72), h0 / (pl.hPt / 72));
+                                if (dpi > 300) scale = Math.max(0.05, 300 / dpi);
+                            }
+                        }
+                        var nw = Math.max(1, Math.round(w0 * scale));
+                        var nh = Math.max(1, Math.round(h0 * scale));
+                        var cv = document.createElement('canvas');
+                        cv.width = nw; cv.height = nh;
+                        var cx = cv.getContext('2d');
+                        cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, nw, nh);
+                        cx.drawImage(img, 0, 0, nw, nh);
+                        if (img.close) img.close();
+                        var outBlob = await new Promise(function (res) { cv.toBlob(res, 'image/jpeg', quality); });
+                        if (!outBlob) { skipped++; continue; }
+                        var outBytes = new Uint8Array(await outBlob.arrayBuffer());
+                        if (outBytes.length >= raw.length) { skipped++; continue; } // never grow an image
+                        dict.set(PN('Filter'), PN('DCTDecode'));
+                        dict.set(PN('Width'), PDFLib.PDFNumber.of(nw));
+                        dict.set(PN('Height'), PDFLib.PDFNumber.of(nh));
+                        dict.set(PN('ColorSpace'), PN('DeviceRGB'));
+                        dict.set(PN('BitsPerComponent'), PDFLib.PDFNumber.of(8));
+                        dict.delete(PN('DecodeParms'));
+                        dict.delete(PN('SMask'));
+                        ctx.assign(ref, PDFLib.PDFRawStream.of(dict, outBytes));
+                        replaced++;
+                        window.__qmCompressProgress = 'Compressing images… (' + replaced + ' done)';
+                    }
+                    return { replaced: replaced, skipped: skipped };
+                }
+
+                async function attemptFixed(quality, scale, placements) {
+                    var doc = await PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
+                    stripJunk(doc);
+                    var r = await processImages(doc, placements, { fixed: true, quality: quality, scale: scale });
+                    var saved = await doc.save({ useObjectStreams: true });
+                    return { bytes: saved, replaced: r.replaced, skipped: r.skipped };
+                }
+                async function attemptQuality(placements) {
+                    var doc = await PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
+                    stripJunk(doc);
+                    var r = await processImages(doc, placements, { fixed: false });
+                    var saved = await doc.save({ useObjectStreams: true });
+                    return { bytes: saved, replaced: r.replaced, skipped: r.skipped };
+                }
+                async function attemptPlain() {
+                    var doc = await PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
+                    stripJunk(doc);
+                    var saved = await doc.save({ useObjectStreams: true });
+                    return { bytes: saved, replaced: 0, skipped: 0 };
+                }
+
+                var placements = {};
+                try {
+                    var placementDoc = await PDFDocument.load(srcBytes.slice(), { ignoreEncryption: true });
+                    placements = await analyzePlacements(placementDoc);
+                } catch (e) { placements = {}; }
+
+                var best = null;
+                if (targetBytes > 0) {
+                    window.__qmCompressProgress = 'Rebuilding pages…';
+                    var steps = [[0.8, 1], [0.65, 0.85], [0.5, 0.7], [0.38, 0.55], [0.3, 0.42]];
+                    for (var si = 0; si < steps.length; si++) {
+                        var r = await attemptFixed(steps[si][0], steps[si][1], placements);
+                        if (best === null || r.bytes.length < best.bytes.length) best = r;
+                        if (best.bytes.length <= targetBytes) break;
+                        if (r.replaced === 0) break; // no compressible images at all
+                    }
+                    // Always compare against a plain re-save (structure-only win).
+                    var plainT = await attemptPlain();
+                    if (best === null || plainT.bytes.length < best.bytes.length) {
+                        best = { bytes: plainT.bytes, replaced: 0, skipped: best ? best.skipped : 0 };
+                    }
+                } else {
+                    window.__qmCompressProgress = 'Rebuilding pages…';
+                    var qr = await attemptQuality(placements);
+                    var pr = await attemptPlain();
+                    best = qr.bytes.length <= pr.bytes.length
+                        ? qr
+                        : { bytes: pr.bytes, replaced: 0, skipped: qr.skipped };
                 }
                 var noGain = best.bytes.length >= before;
                 qmSetAsync(key, {
