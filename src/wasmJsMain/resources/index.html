@@ -2601,7 +2601,7 @@
                 localStorage.setItem(lsKey(S.file), JSON.stringify({
                     shareId: S.shareId, uploadId: S.uploadId, partSize: S.partSize,
                     partCount: S.partCount, etags: S.etags, deleteToken: S.deleteToken,
-                    expiresAt: S.expiresAt
+                    expiresAt: S.expiresAt, code: S.code || ''
                 }));
             } catch (e) { }
         }
@@ -2851,7 +2851,8 @@
                 saveToken(S.shareId, S.deleteToken);
                 setStatus({
                     state: 'done', pct: 100, uploaded: S.file.size,
-                    shareId: S.shareId, deleteToken: S.deleteToken, expiresAt: S.expiresAt
+                    shareId: S.shareId, deleteToken: S.deleteToken, expiresAt: S.expiresAt,
+                    code: S.code || ''
                 });
             }).catch(function (e) {
                 S.finishing = false;
@@ -2904,10 +2905,11 @@
                     S.partSize = saved.partSize; S.partCount = saved.partCount;
                     S.etags = saved.etags || {};
                     S.deleteToken = saved.deleteToken; S.expiresAt = saved.expiresAt;
+                    S.code = saved.code || '';
                     S.doneBytes = Object.keys(S.etags).reduce(function (sum, n) {
                         return sum + partBytes(S, Number(n));
                     }, 0);
-                    setStatus({ state: 'uploading', partsTotal: S.partCount, shareId: S.shareId });
+                    setStatus({ state: 'uploading', partsTotal: S.partCount, shareId: S.shareId, code: S.code });
                     tick();
                     return presignAll(S, token).then(function () { runWorkers(S, token); });
                 }
@@ -2923,9 +2925,11 @@
                     S.shareId = created.shareId; S.uploadId = created.uploadId;
                     S.partSize = created.partSize; S.partCount = created.partCount;
                     S.deleteToken = created.deleteToken; S.expiresAt = created.expiresAt;
+                    S.code = created.code || '';
                     setStatus({
                         state: 'uploading', partsTotal: S.partCount, shareId: S.shareId,
-                        tier: created.tier || '', maxBytes: created.maxBytes || 0
+                        tier: created.tier || '', maxBytes: created.maxBytes || 0,
+                        code: S.code
                     });
                     saveState();
                     tick();

@@ -110,6 +110,36 @@ object FileShareApi {
      *  Worker's error code (wrong_password / expired / not_found ...). */
     class FsException(val code: String) : Exception(code)
 
+    // ---------------- share code (open with a 6-char code) ----------------
+
+    data class CodeResolution(
+        val state: String,           // ready | expired | not_ready | not_found | invalid | error
+        val shareId: String = ""
+    )
+
+    /**
+     * Resolve a share code typed by the user. The input is normalised
+     * (upper-cased, spaces/hyphens dropped) here and again on the Worker.
+     * A resolved shareId is returned for ready AND for expired/not_ready,
+     * so the caller can open the normal download page, which renders
+     * those states itself. Password-protected shares resolve exactly the
+     * same way — the password is still asked on the download page.
+     */
+    suspend fun resolveCode(rawCode: String): CodeResolution {
+        val clean = rawCode.uppercase().filter { it.isLetterOrDigit() }
+        if (clean.isEmpty()) return CodeResolution("invalid")
+        val r = request("GET", "/api/shares/by-code/$clean")
+        val o = r.jsonObj()
+        return when (r.status) {
+            200 -> CodeResolution("ready", o?.str("shareId") ?: "")
+            410 -> CodeResolution("expired", o?.str("shareId") ?: "")
+            409 -> CodeResolution("not_ready", o?.str("shareId") ?: "")
+            404 -> CodeResolution("not_found")
+            400 -> CodeResolution("invalid")
+            else -> CodeResolution("error")
+        }
+    }
+
     suspend fun requestDownload(id: String, password: String?): String {
         val body = if (password.isNullOrEmpty()) "{}"
         else """{"password":${FirebaseApi.jsonStr(password)}}"""
@@ -134,7 +164,8 @@ object FileShareApi {
         val state: String,           // active | expired | uploading
         val downloads: Long,
         val hasPassword: Boolean,
-        val tier: String
+        val tier: String,
+        val code: String = ""
     )
 
     suspend fun fetchMine(): List<MyShare> {
@@ -155,7 +186,8 @@ object FileShareApi {
                 state = s.str("state"),
                 downloads = s.lng("downloads"),
                 hasPassword = s.bool("hasPassword"),
-                tier = s.str("tier")
+                tier = s.str("tier"),
+                code = s.str("code")
             )
         }.filter { it.id.isNotBlank() }
     }

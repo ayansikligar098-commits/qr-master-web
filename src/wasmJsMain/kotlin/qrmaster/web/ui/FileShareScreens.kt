@@ -80,6 +80,7 @@ private data class FsUpStatus(
     val partsDone: Int = 0,
     val partsTotal: Int = 0,
     val shareId: String = "",
+    val code: String = "",
     val expiresAt: Long = 0,
     val tier: String = "",
     val maxBytes: Long = 0,
@@ -105,7 +106,7 @@ private fun parseFsStatus(raw: String): FsUpStatus = try {
         state = o.s("state"), pct = o.d("pct"), uploaded = o.l("uploaded"),
         total = o.l("total"), speed = o.d("speed"), eta = o.d("eta"),
         partsDone = o.l("partsDone").toInt(), partsTotal = o.l("partsTotal").toInt(),
-        shareId = o.s("shareId"), expiresAt = o.l("expiresAt"),
+        shareId = o.s("shareId"), code = o.s("code"), expiresAt = o.l("expiresAt"),
         tier = o.s("tier"), maxBytes = o.l("maxBytes"), error = o.s("error"),
         fileName = o.s("fileName")
     )
@@ -144,6 +145,11 @@ fun FileShareScreen(state: AppState) {
             .padding(horizontal = 22.dp, vertical = 18.dp)
     ) {
         PageHeader(IconKind.Upload, "File Share", "Send any file with a link + QR — free up to 5 GB, Premium up to 10 GB")
+        Spacer(Modifier.height(16.dp))
+        // Code se download har haal me khula hai (upload band ho ya user
+        // logged-out ho, download page public hai) — isliye ye card sab
+        // branches se pehle, hamesha dikhta hai.
+        FsCodeEntryCard(state)
         Spacer(Modifier.height(16.dp))
         if (state.fileShareEnabled == false) {
             // Admin ne File Share band kiya hai (settings/config
@@ -197,6 +203,84 @@ fun FileShareScreen(state: AppState) {
             FileShareContent(state)
         }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+/**
+ * "Have a code?" — a 6-character share code opens the same public
+ * download page as the link. Works logged out (downloads are public);
+ * password-protected files still ask for their password on that page.
+ */
+@Composable
+private fun FsCodeEntryCard(state: AppState) {
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun open() {
+        if (busy) return
+        val clean = code.uppercase().filter { it.isLetterOrDigit() }
+        if (clean.length != 6) {
+            error = "Please enter the full 6-character code."
+            return
+        }
+        busy = true
+        error = ""
+        scope.launch {
+            val res = FileShareApi.resolveCode(clean)
+            busy = false
+            when {
+                res.shareId.isNotBlank() -> state.openShareDownload(res.shareId)
+                res.state == "not_found" ->
+                    error = "We couldn't find a file for that code. Check the code and try again."
+                res.state == "invalid" ->
+                    error = "That code doesn't look right. Codes use letters and numbers only — check it and try again."
+                else ->
+                    error = "Something went wrong. Check your connection and try again."
+            }
+        }
+    }
+
+    WhiteCard(Modifier.fillMaxWidth().widthIn(max = 820.dp)) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Have a code?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Someone shared a file with a 6-character code? Enter it here to open the download page.",
+                fontSize = 12.5.sp, color = MutedText
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.take(10); error = "" },
+                    label = { Text("Share code") },
+                    placeholder = { Text("e.g. K7M2QX") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(10.dp))
+                Button(
+                    onClick = { open() },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Text("Open", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            if (error.isNotBlank()) {
+                Spacer(Modifier.height(9.dp))
+                Text(error, fontSize = 12.5.sp, color = Color(0xFFC62F3B))
+            }
+        }
     }
 }
 
@@ -317,7 +401,8 @@ private fun FileShareContent(state: AppState) {
                                     state = "active",
                                     downloads = 0,
                                     hasPassword = password.isNotBlank(),
-                                    tier = st.tier
+                                    tier = st.tier,
+                                    code = st.code
                                 )
                             }
                             loadMine()
@@ -541,7 +626,8 @@ private fun FileShareContent(state: AppState) {
                                 Text(s.fileName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = NavyText, maxLines = 1)
                                 Text(
                                     "${fmtBytes(s.size)} · ${fmtDateTime(s.createdAt)} · ${s.downloads} downloads" +
-                                        if (s.hasPassword) " · password set" else "",
+                                        (if (s.hasPassword) " · password set" else "") +
+                                        (if (s.code.isNotBlank()) " · Code ${s.code}" else ""),
                                     fontSize = 11.5.sp, color = MutedText, maxLines = 1
                                 )
                             }
@@ -755,6 +841,29 @@ private fun FsDonePane(
                 .padding(horizontal = 13.dp, vertical = 11.dp)
         ) {
             Text(link, fontSize = 13.sp, color = NavyText)
+        }
+        if (status.code.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Text("Share code", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MutedText)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                status.code, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
+                color = NavyText, letterSpacing = 7.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "Or just give someone this code — they can enter it on the File Share page to open the download page.",
+                fontSize = 12.sp, color = MutedText, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    copyTextToClipboard(status.code)
+                    state.toast("Code copied")
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.height(40.dp)
+            ) { Text("Copy code", fontSize = 13.sp) }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
