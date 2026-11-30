@@ -417,6 +417,7 @@ fun ScreenContent(state: AppState) {
         Screen.About -> AboutScreen(state)
         Screen.FileShare -> FileShareScreen(state)
         Screen.ZipExtract -> ZipExtractScreen(state)
+        Screen.VerifySignature -> VerifySignatureScreen(state)
         Screen.ShareDownload -> ShareDownloadScreen(state)
         Screen.CustomPage -> CustomPageScreen(state)
     }
@@ -1093,7 +1094,8 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
-        ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") }
+        ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
+        ToolCardDef("Verify PDF Signature", "", "PDF Tools", IconKind.Shield, Color(0xFF15803D), desc = "Check a PDF's digital signature — e.g. e-Aadhaar, signed forms") { it.navigate(Screen.VerifySignature) }
     )
 fun imageCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Image Tools", "", "Image Tools", IconKind.Image, Color(0xFF16A34A), desc = "All image tools in one place") { it.navigate(Screen.ImageTools) },

@@ -6,3 +6,12 @@ jszip.min.js — JSZip 3.10.1
   JSZip is dual-licensed MIT / GPLv3; Kitnook uses it under the MIT
   license. Full license text: LICENSE-jszip.txt in this folder.
   Used by: the ZIP Extract tool (index.html __qmZipOp).
+
+pkiverify.min.js — PKI.js 4.0.1 + asn1.js 4.1.0 (bundled together)
+  Parses and cryptographically verifies PKCS#7/CMS signatures
+  (PDF digital signatures) entirely in the browser.
+  Sources: https://github.com/PeculiarVentures/PKI.js and
+  https://github.com/PeculiarVentures/asn1js
+  Both are BSD-3-Clause licensed. Full license texts:
+  LICENSE-pkijs.txt and LICENSE-asn1js.txt in this folder.
+  Used by: the Verify PDF Signature tool (index.html __qmSigOp).

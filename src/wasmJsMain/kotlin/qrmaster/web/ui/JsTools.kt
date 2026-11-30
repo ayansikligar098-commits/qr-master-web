@@ -95,6 +95,31 @@ external fun zipLibStatus(): String
 @JsFun("(op, argsJson, key) => { window.__qmZipOp(op, argsJson, key); }")
 external fun zipOp(op: String, argsJson: String, key: String)
 
+@JsFun("() => { if (window.__qmLoadSigLib) window.__qmLoadSigLib(); }")
+external fun loadSigLib()
+
+@JsFun("() => { return window.__qmSigLibStatus ? window.__qmSigLibStatus() : 'error:unavailable'; }")
+external fun sigLibStatus(): String
+
+@JsFun("(op, argsJson, key) => { window.__qmSigOp(op, argsJson, key); }")
+external fun sigOp(op: String, argsJson: String, key: String)
+
+/** Downloads a registry file exactly as it was picked — byte for byte
+ *  the original (used by Verify PDF Signature's "Download Original"). */
+@JsFun(
+    """(id, name) => {
+        const f = (window.__qmFiles || {})[id];
+        if (!f) return;
+        const url = URL.createObjectURL(f);
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a);
+        a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }"""
+)
+external fun downloadRegisteredFile(id: String, name: String)
+
 @JsFun("(op, argsJson) => { window.__qmImgOp(op, argsJson); }")
 external fun imgOp(op: String, argsJson: String)
 
@@ -260,6 +285,23 @@ val ZIP_SPEC = FileSpec(
     acceptAttr = ".zip,application/zip,application/x-zip-compressed",
     tokens = listOf(".zip", "application/zip", "application/x-zip-compressed"),
     maxBytes = 200L * 1024 * 1024, maxCount = 1, kindLabel = "ZIP"
+)
+
+private var sigCallSeq = 0
+
+/** Signature ops (inspect / verify) on their own async slot. */
+suspend fun sigCall(op: String, argsJson: String, timeoutMs: Long = 120_000): JsonObject? {
+    sigCallSeq += 1
+    val key = "sig:$sigCallSeq"
+    sigOp(op, argsJson, key)
+    return awaitAsync(key, timeoutMs)
+}
+
+/** Verify PDF Signature rule: a single PDF up to 25 MB. */
+val SIG_PDF_SPEC = FileSpec(
+    acceptAttr = "application/pdf,.pdf",
+    tokens = listOf(".pdf", "application/pdf"),
+    maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "PDF"
 )
 
 private var bgCallSeq = 0
