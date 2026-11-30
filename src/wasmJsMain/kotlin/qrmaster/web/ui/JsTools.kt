@@ -86,6 +86,15 @@ external fun pdfLibStatus(): String
 @JsFun("(op, argsJson, key) => { window.__qmPdfOp(op, argsJson, key); }")
 external fun pdfOp(op: String, argsJson: String, key: String)
 
+@JsFun("() => { if (window.__qmLoadZipLib) window.__qmLoadZipLib(); }")
+external fun loadZipLib()
+
+@JsFun("() => { return window.__qmZipLibStatus ? window.__qmZipLibStatus() : 'error:unavailable'; }")
+external fun zipLibStatus(): String
+
+@JsFun("(op, argsJson, key) => { window.__qmZipOp(op, argsJson, key); }")
+external fun zipOp(op: String, argsJson: String, key: String)
+
 @JsFun("(op, argsJson) => { window.__qmImgOp(op, argsJson); }")
 external fun imgOp(op: String, argsJson: String)
 
@@ -235,6 +244,23 @@ suspend fun pdfCall(op: String, argsJson: String, timeoutMs: Long = 120_000): Js
     pdfOp(op, argsJson, key)
     return awaitAsync(key, timeoutMs)
 }
+
+private var zipCallSeq = 0
+
+/** ZIP Extract ops (list / extractOne / extractAll) on their own slot. */
+suspend fun zipCall(op: String, argsJson: String, timeoutMs: Long = 120_000): JsonObject? {
+    zipCallSeq += 1
+    val key = "zip:$zipCallSeq"
+    zipOp(op, argsJson, key)
+    return awaitAsync(key, timeoutMs)
+}
+
+/** ZIP file rule: one .zip up to 200 MB (it is parsed in browser memory). */
+val ZIP_SPEC = FileSpec(
+    acceptAttr = ".zip,application/zip,application/x-zip-compressed",
+    tokens = listOf(".zip", "application/zip", "application/x-zip-compressed"),
+    maxBytes = 200L * 1024 * 1024, maxCount = 1, kindLabel = "ZIP"
+)
 
 private var bgCallSeq = 0
 

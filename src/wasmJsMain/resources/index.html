@@ -254,6 +254,18 @@
         return 'loading';
     };
 
+    // ── ZIP library (JSZip 3.10.1, MIT — bundled locally in libs/) ──────
+    window.__qmLoadZipLib = function () {
+        qmLoadScript('jszip', '/libs/jszip.min.js');
+    };
+    window.__qmZipLibStatus = function () {
+        var a = window.__qmLibState['jszip'] || 'idle';
+        if (a.indexOf('error') === 0) return a;
+        if (a === 'ready' && typeof JSZip !== 'undefined') return 'ready';
+        if (a === 'ready') return 'loading';
+        return a;
+    };
+
     // ── Razorpay Checkout bridge ─────────────────────────────────────────
     // Same poll pattern as Google sign-in: the Kotlin side starts the
     // checkout with a JSON options string and polls window.__qmRzp for the
@@ -2572,6 +2584,98 @@
                 }
             } catch (e) {
                 qmSetAsync(key, { ok: false, error: (e && e.message) ? e.message : ('' + e) });
+            }
+        })();
+    };
+
+    /* ================= ZIP Extract engine (JSZip) =================
+       Everything happens in this browser: the picked ZIP is read from
+       the shared file registry, entries are listed, and extracted files
+       download straight from Blob URLs. Nothing is uploaded anywhere.
+       Parsed archives are cached per registry id so listing and then
+       extracting don't re-read the file. */
+    window.__qmZipCache = {};
+    function qmZipLoad(fileId) {
+        if (window.__qmZipCache[fileId]) return window.__qmZipCache[fileId];
+        var f = (window.__qmFiles || {})[fileId];
+        if (!f) return Promise.reject(new Error('File not found. Please pick the ZIP again.'));
+        var p = JSZip.loadAsync(f);
+        window.__qmZipCache[fileId] = p;
+        p.catch(function () { delete window.__qmZipCache[fileId]; });
+        return p;
+    }
+    function qmZipFriendlyError(e) {
+        var msg = (e && e.message) ? e.message : ('' + e);
+        if (/encrypted/i.test(msg)) {
+            return 'This ZIP is password-protected. Password-protected ZIP files can\'t be opened here.';
+        }
+        if (/end of central directory|corrupt|invalid zip|not a zip/i.test(msg)) {
+            return 'This file couldn\'t be opened as a ZIP. It may be corrupt, incomplete, or not a ZIP file at all.';
+        }
+        return 'Something went wrong while reading this ZIP: ' + msg;
+    }
+    function qmZipDownloadBlob(blob, name) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a);
+        a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    }
+    function qmZipEntries(zip) {
+        var out = [];
+        zip.forEach(function (relPath, entry) {
+            if (entry.dir) return;
+            var d = entry._data || {};
+            out.push({
+                path: relPath,
+                name: relPath.split('/').pop() || relPath,
+                size: d.uncompressedSize || 0,
+                compressed: d.compressedSize || 0
+            });
+        });
+        out.sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); });
+        return out;
+    }
+    window.__qmZipOp = function (op, argsJson, key) {
+        var args = {};
+        try { args = JSON.parse(argsJson || '{}'); } catch (e) { }
+        (async function () {
+            try {
+                if (typeof JSZip === 'undefined') throw new Error('ZIP library is still loading. Try again in a moment.');
+                var zip = await qmZipLoad(args.fileId);
+                if (op === 'list') {
+                    var entries = qmZipEntries(zip);
+                    if (!entries.length) {
+                        qmSetAsync(key, { ok: false, error: 'This ZIP is empty — there are no files inside it.' });
+                        return;
+                    }
+                    qmSetAsync(key, { ok: true, entries: entries });
+                } else if (op === 'extractOne') {
+                    var entry = zip.file(args.path);
+                    if (!entry) throw new Error('That file is no longer in the ZIP. Please reopen the ZIP.');
+                    var blob = await entry.async('blob');
+                    qmZipDownloadBlob(blob, args.path.split('/').pop() || 'file');
+                    qmSetAsync(key, { ok: true });
+                } else if (op === 'extractAll') {
+                    var all = qmZipEntries(zip);
+                    var done = 0;
+                    for (var i = 0; i < all.length; i++) {
+                        var en = zip.file(all[i].path);
+                        if (!en) continue;
+                        var bl = await en.async('blob');
+                        qmZipDownloadBlob(bl, all[i].name);
+                        done += 1;
+                        // Small gap between downloads: browsers throttle or
+                        // block rapid-fire automatic downloads.
+                        if (i < all.length - 1) await new Promise(function (r) { setTimeout(r, 450); });
+                    }
+                    qmSetAsync(key, { ok: true, count: done });
+                } else {
+                    qmSetAsync(key, { ok: false, error: 'Unknown ZIP operation.' });
+                }
+            } catch (e) {
+                qmSetAsync(key, { ok: false, error: qmZipFriendlyError(e) });
             }
         })();
     };

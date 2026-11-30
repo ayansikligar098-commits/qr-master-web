@@ -73,7 +73,7 @@ enum class Screen {
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
     AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc,
     Bonus, Invite, History, Notifications, Support, About,
-    FileShare, ShareDownload, CustomPage
+    FileShare, ShareDownload, CustomPage, ZipExtract
 }
 
 data class QrPreset(val typeLabel: String, val fieldLabel: String, val initialContent: String)
@@ -308,6 +308,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.Login -> "login"
     Screen.Placeholder -> ""
     Screen.FileShare -> "file-share"
+    Screen.ZipExtract -> "zip-extract"
     Screen.ShareDownload -> if (state.shareId.isNotBlank()) "s/${state.shareId}" else ""
     Screen.CustomPage -> if (state.customPageId.isNotBlank()) "p/${state.customPageId}" else ""
 }
@@ -386,6 +387,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "settings" -> state.navigate(Screen.Settings)
         "login" -> state.navigate(Screen.Login)
         "file-share" -> state.navigate(Screen.FileShare)
+        "zip-extract" -> state.navigate(Screen.ZipExtract)
         else -> return false
     }
     return true

@@ -1,0 +1,8 @@
+Bundled third-party JavaScript libraries (served from this site, no CDN):
+
+jszip.min.js — JSZip 3.10.1
+  Reads (and writes) ZIP archives entirely in the browser.
+  Source: https://github.com/Stuk/jszip (stuk.github.io/jszip)
+  JSZip is dual-licensed MIT / GPLv3; Kitnook uses it under the MIT
+  license. Full license text: LICENSE-jszip.txt in this folder.
+  Used by: the ZIP Extract tool (index.html __qmZipOp).

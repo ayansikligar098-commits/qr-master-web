@@ -416,6 +416,7 @@ fun ScreenContent(state: AppState) {
         } else SupportScreen(state)
         Screen.About -> AboutScreen(state)
         Screen.FileShare -> FileShareScreen(state)
+        Screen.ZipExtract -> ZipExtractScreen(state)
         Screen.ShareDownload -> ShareDownloadScreen(state)
         Screen.CustomPage -> CustomPageScreen(state)
     }
@@ -524,6 +525,7 @@ fun homeTools(): List<ToolCardDef> = listOf(
     ToolCardDef("Remove BG", "Photo Tools", "Productivity", IconKind.Star, Color(0xFF7C3AED)) { it.navigate(Screen.RemoveBg) },
     ToolCardDef("Passport Photo", "Photo Tools", "Productivity", IconKind.Users, Color(0xFF0284C7)) { it.navigate(Screen.PassportPhoto) },
     ToolCardDef("File Share", "File Tools", "Productivity", IconKind.Upload, Color(0xFF6D28D9)) { it.navigate(Screen.FileShare) },
+    ToolCardDef("ZIP Extract", "File Tools", "Productivity", IconKind.FileText, Color(0xFF0F766E)) { it.navigate(Screen.ZipExtract) },
     ToolCardDef("Resize Image", "Photo Tools", "Productivity", IconKind.Edit, Color(0xFF0D9488)) { it.navigate(Screen.ResizeImage) },
     ToolCardDef("Age Calculator", "Calculators", "Calculators", IconKind.Calendar, Color(0xFFDB2777)) { it.navigate(Screen.AgeCalc) },
     ToolCardDef("BMI Calculator", "Calculators & Converters", "Calculators", IconKind.Calc, Color(0xFF0284C7)) { it.navigate(Screen.BmiCalc) },
@@ -1116,7 +1118,8 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) }
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
-        ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF6D28D9), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) }
+        ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF6D28D9), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },
+        ToolCardDef("ZIP Extract", "", "More", IconKind.FileText, Color(0xFF0F766E), desc = "Open a ZIP and download the files inside — right in your browser") { it.navigate(Screen.ZipExtract) }
     )
 fun earnCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Tasks & Earn", "", "More", IconKind.Task, Color(0xFFD97706), desc = "Complete tasks and earn rewards") { it.navigate(Screen.Tasks) },
@@ -1158,8 +1161,10 @@ fun AllToolsScreen(state: AppState) {
         }
     }
     // File Share switch band ho to All Tools se card bhi gayab
-    // (sidebar wala pravesh App.kt me band hota hai).
-    val fileTools = if (state.fileShareEnabled == false) emptyList() else fileCatalog()
+    // (sidebar wala pravesh App.kt me band hota hai). ZIP Extract us
+    // switch se bandha NAHI hai — wo hamesha dikhta hai.
+    val fileTools = if (state.fileShareEnabled == false)
+        fileCatalog().filter { it.name != "File Share" } else fileCatalog()
     // Admin custom buttons — All Tools placement wale.
     val customTools = webCustomButtons(state, "tools").map { b ->
         ToolCardDef(
