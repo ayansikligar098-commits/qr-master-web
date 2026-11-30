@@ -554,6 +554,53 @@
                         urls.push(cv.toDataURL('image/png'));
                     }
                     qmSetAsync(key, { ok: true, pages: pdf.numPages, images: urls });
+                } else if (op === 'unlockPdf') {
+                    // Unlock PDF: open the password-protected file with
+                    // pdf.js (it decrypts RC4/AES in the browser — the
+                    // password never leaves the device), render every
+                    // page to an image and build a fresh unprotected PDF
+                    // with pdf-lib. Pages come out as images, so text is
+                    // no longer selectable — but the file opens and
+                    // prints anywhere. Caps at 20 pages like 'render'.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var ubytes = qmB64ToBytes(args.pdf);
+                    var utask = pdfjsLib.getDocument({ data: ubytes, password: args.password || '' });
+                    var updf;
+                    try {
+                        updf = await qmWithTimeout(utask.promise, 45000, 'Timed out while opening this PDF.');
+                    } catch (ue) {
+                        var umsg = (ue && ue.message) ? ue.message : ('' + ue);
+                        if ((ue && ue.name === 'PasswordException') || /password/i.test(umsg)) {
+                            throw new Error('Wrong password — check the password and try again.');
+                        }
+                        throw ue;
+                    }
+                    var utotal = updf.numPages;
+                    var un = Math.min(utotal, 20);
+                    var udoc = await PDFDocument.create();
+                    for (var uk = 1; uk <= un; uk++) {
+                        var upg = await updf.getPage(uk);
+                        // Scale 2 (~165 DPI on A4) with the same 9.5 MP
+                        // pixel budget as the editor renderer.
+                        var ubase = upg.getViewport({ scale: 1 });
+                        var uscale = 2;
+                        if (ubase.width * ubase.height * uscale * uscale > 9500000) {
+                            uscale = uscale * Math.sqrt(9500000 / (ubase.width * ubase.height * uscale * uscale));
+                        }
+                        var uvp = upg.getViewport({ scale: uscale });
+                        var uc = document.createElement('canvas');
+                        uc.width = Math.floor(uvp.width); uc.height = Math.floor(uvp.height);
+                        await upg.render({ canvasContext: uc.getContext('2d'), viewport: uvp }).promise;
+                        var ublob = await new Promise(function (res) { uc.toBlob(res, 'image/jpeg', 0.92); });
+                        if (!ublob) throw new Error('Could not render page ' + uk + '.');
+                        var uarr = new Uint8Array(await ublob.arrayBuffer());
+                        var uimg = await udoc.embedJpg(uarr);
+                        var upage = udoc.addPage([uvp.width / uscale, uvp.height / uscale]);
+                        upage.drawImage(uimg, { x: 0, y: 0, width: upage.getWidth(), height: upage.getHeight() });
+                    }
+                    var ubytes2 = await udoc.save();
+                    try { updf.destroy(); } catch (ue2) {}
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(ubytes2), pages: un, totalPages: utotal });
                 } else if (op === 'pdfToWord') {
                     // PDF to Word: extract the PDF's text with pdf.js and
                     // build a real .docx (a ZIP of Word XML, written here
@@ -1672,6 +1719,12 @@
             // original error (name included) propagates to the UI.
             var msg = (e && e.message) ? e.message : ('' + e);
             var passwordish = (e && e.name === 'PasswordException') || /password/i.test(msg);
+            if (passwordish) {
+                // Improvement (30 Nov 2026): a locked PDF used to fail
+                // here with pdf.js jargon ("No password given"). Point
+                // the user at Unlock PDF instead.
+                throw new Error('This PDF is password-protected. Use Unlock PDF to remove the password first.');
+            }
             if (!passwordish && typeof pdfjsLib !== 'undefined' && pdfjsLib.PDFWorkerUtil
                 && !pdfjsLib.PDFWorkerUtil.isWorkerDisabled) {
                 pdfjsLib.PDFWorkerUtil.isWorkerDisabled = true;

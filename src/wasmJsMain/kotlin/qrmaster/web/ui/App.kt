@@ -269,6 +269,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "Sign PDF" -> "sign-pdf"
         "PDF to Word" -> "pdf-to-word"
         "PDF to Text" -> "pdf-to-text"
+        "Unlock PDF" -> "unlock-pdf"
         else -> "pdf-converter"
     }
     Screen.PdfEditor -> "pdf-editor"
@@ -349,6 +350,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "sign-pdf" -> state.openPdf("Sign PDF")
         "pdf-to-word" -> state.openPdf("PDF to Word")
         "pdf-to-text" -> state.openPdf("PDF to Text")
+        "unlock-pdf" -> state.openPdf("Unlock PDF")
         "pdf-editor" -> state.navigate(Screen.PdfEditor)
         "compress-pdf" -> state.navigate(Screen.CompressPdf)
         "compress-image" -> state.navigate(Screen.CompressImage)

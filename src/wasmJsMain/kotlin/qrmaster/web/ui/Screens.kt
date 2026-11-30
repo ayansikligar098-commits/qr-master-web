@@ -1090,7 +1090,8 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
-        ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") }
+        ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
+        ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") }
     )
 fun imageCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Image Tools", "", "Image Tools", IconKind.Image, Color(0xFF16A34A), desc = "All image tools in one place") { it.navigate(Screen.ImageTools) },
@@ -1744,11 +1745,14 @@ fun PdfConverterScreen(state: AppState) {
     var signPages by remember { mutableStateOf("last") }
     var signPosition by remember { mutableStateOf("bottom-right") }
     var signWidth by remember { mutableStateOf(150) }
+    // Unlock PDF tool state: the password is kept only while this tool
+    // is open and cleared on tool switch (see LaunchedEffect below).
+    var unlockPassword by remember { mutableStateOf("") }
 
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Unlock PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -1757,6 +1761,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(selectedTool) {
         files = emptyList()
         signFiles = emptyList()
+        unlockPassword = ""
         resultB64 = null; pageImages = emptyList(); pageCount = null
         resultMime = "application/pdf"
         resultText = null
@@ -1842,7 +1847,8 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("Sign PDF", IconKind.Edit, Color(0xFFD97706)),
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
-                    Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E))
+                    Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
+                    Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309))
                 ).forEach { (name, icon, color) ->
                     Column(
                         Modifier.width(118.dp).height(96.dp)
@@ -2084,6 +2090,20 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Unlock PDF" -> {
+                            Text("Removes the password from a PDF you are allowed to open — e-Aadhaar, bank statements and other locked files. The password never leaves your browser; the unlocked file opens and prints anywhere. Pages come out as images, so text is no longer selectable.",
+                                fontSize = 12.sp, color = MutedText)
+                            OutlinedTextField(
+                                value = unlockPassword,
+                                onValueChange = { unlockPassword = it },
+                                label = { Text("PDF password") },
+                                singleLine = true, shape = RoundedCornerShape(10.dp),
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Tip: e-Aadhaar PDFs usually open with the first 4 letters of your name in CAPITALS + your birth year.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Sign PDF" -> {
                             Text("Your signature is stamped onto the PDF — the file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2179,10 +2199,12 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
                             "PDF to Text" -> "Convert to Text"
+                            "Unlock PDF" -> "Unlock PDF"
                             else -> "Process"
                         },
                         enabled = files.isNotEmpty() && (selectedTool != "Merge PDF" || files.size >= 2)
-                            && (selectedTool != "Sign PDF" || signFiles.isNotEmpty() || signName.isNotBlank()),
+                            && (selectedTool != "Sign PDF" || signFiles.isNotEmpty() || signName.isNotBlank())
+                            && (selectedTool != "Unlock PDF" || unlockPassword.isNotBlank()),
                         busy = busy
                     ) {
                         resultB64 = null; pageImages = emptyList()
@@ -2337,6 +2359,20 @@ fun PdfConverterScreen(state: AppState) {
                                     val chars = resultText?.length ?: 0
                                     statusText = "Extracted text from ${res.asyncStr("pages")} page(s) — $chars characters — download the .txt file or copy the text."
                                     recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "Unlock PDF" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                if (unlockPassword.isBlank()) { errorText = "Enter the PDF password first."; return@launch }
+                                runOp("unlockPdf", "{\"pdf\":\"$b64\",\"password\":\"${pdfJsonEsc(unlockPassword)}\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = "unlocked.pdf"
+                                    val pages = res.asyncStr("pages")
+                                    val total = res.asyncStr("totalPages")
+                                    statusText = if (total != pages) "Unlocked $pages of $total pages — download the unlocked PDF."
+                                        else "Unlocked $pages page(s) — download the unlocked PDF."
+                                    recordHistory("Unlock PDF", "PDF unlocked", "$pages pages")
                                 }
                             }
                             "PDF to Images" -> scope.launch {
