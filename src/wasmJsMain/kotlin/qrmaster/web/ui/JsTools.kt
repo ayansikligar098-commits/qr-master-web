@@ -101,6 +101,12 @@ external fun loadSigLib()
 @JsFun("() => { return window.__qmSigLibStatus ? window.__qmSigLibStatus() : 'error:unavailable'; }")
 external fun sigLibStatus(): String
 
+@JsFun("() => { if (window.__qmLoadOcrLib) window.__qmLoadOcrLib(); }")
+external fun loadOcrLib()
+
+@JsFun("() => { return window.__qmOcrLibStatus ? window.__qmOcrLibStatus() : 'error:unavailable'; }")
+external fun ocrLibStatus(): String
+
 @JsFun("(op, argsJson, key) => { window.__qmSigOp(op, argsJson, key); }")
 external fun sigOp(op: String, argsJson: String, key: String)
 
@@ -432,6 +438,13 @@ val IMAGE_SPEC = FileSpec(
     acceptAttr = "image/*",
     tokens = listOf("image/", ".png", ".jpg", ".jpeg", ".webp"),
     maxBytes = 15L * 1024 * 1024, maxCount = 10, kindLabel = "image"
+)
+
+/** Scan to Text rule: one scanned PDF (first 10 pages are read) or one photo. */
+val OCR_SPEC = FileSpec(
+    acceptAttr = "application/pdf,.pdf,image/*",
+    tokens = listOf(".pdf", "application/pdf", "image/"),
+    maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "PDF or image"
 )
 
 /** Compress PDF mockup spec: a single PDF up to 100 MB. */

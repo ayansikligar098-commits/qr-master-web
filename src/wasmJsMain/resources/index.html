@@ -279,6 +279,22 @@
         return a;
     };
 
+    // ── OCR library (Tesseract.js 5.1.1, Apache 2.0 — lazy CDN load) ───
+    // Powers "Scan to Text": reads printed text out of a scanned PDF or
+    // a photo, so a form/letter photo can be pasted as text instead of
+    // retyped. First use downloads the reading engine + language data
+    // (~10 MB, cached by the browser afterwards).
+    window.__qmLoadOcrLib = function () {
+        qmLoadScript('tesseract', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    };
+    window.__qmOcrLibStatus = function () {
+        var a = window.__qmLibState['tesseract'] || 'idle';
+        if (a.indexOf('error') === 0) return a;
+        if (a === 'ready' && typeof Tesseract !== 'undefined') return 'ready';
+        if (a === 'ready') return 'loading';
+        return a;
+    };
+
     // ── Razorpay Checkout bridge ─────────────────────────────────────────
     // Same poll pattern as Google sign-in: the Kotlin side starts the
     // checkout with a JSON options string and polls window.__qmRzp for the
@@ -456,6 +472,69 @@
         (async function () {
             try {
                 var args = JSON.parse(argsJson || '{}');
+                // ── Scan to Text (OCR) ──────────────────────────────────
+                // Lives in the PDF-op dispatch (it shares pdfCall + the
+                // async slot) but needs neither pdf-lib nor pdf.js for
+                // images, so it is handled BEFORE the PDFLib guard below.
+                // One Tesseract worker reads every page/image of the call:
+                // 'eng' for English, 'hin+eng' for Hindi (Devanagari) text
+                // mixed with English. Scanned PDFs are rendered with pdf.js
+                // first (same 9.5 MP budget as the editor), max 10 pages —
+                // OCR is slow, and a 10-page cap keeps a run under a minute.
+                if (op === 'ocrImage' || op === 'ocrPdf') {
+                    if (typeof Tesseract === 'undefined') throw new Error('Text reader is still loading. Try again in a moment.');
+                    var olang = (args.lang === 'hin') ? 'hin+eng' : 'eng';
+                    var oworker = await Tesseract.createWorker(olang, 1, {
+                        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+                        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core.wasm.js'
+                    });
+                    try {
+                        var otexts = [], oconf = [];
+                        if (op === 'ocrImage') {
+                            var oblob = new Blob([qmB64ToBytes(args.image)], { type: args.mime || 'image/png' });
+                            var ores = await oworker.recognize(oblob);
+                            otexts.push((ores.data.text || '').trim());
+                            oconf.push(ores.data.confidence || 0);
+                            var otext1 = otexts[0];
+                            if (!otext1) throw new Error('No readable text found in this photo — try a clearer, well-lit photo with printed text.');
+                            qmSetAsync(key, { ok: true, text: otext1, b64: qmBytesToB64(new TextEncoder().encode(otext1)), pages: 1, confidence: Math.round(oconf[0]) });
+                        } else {
+                            if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                            var opdf = await qmGetJsDoc(args.pdf);
+                            var ototal = opdf.numPages;
+                            var on = Math.min(ototal, 10);
+                            for (var okk = 1; okk <= on; okk++) {
+                                var opg = await opdf.getPage(okk);
+                                var obase = opg.getViewport({ scale: 1 });
+                                var oscale = 2;
+                                if (obase.width * obase.height * oscale * oscale > 9500000) {
+                                    oscale = oscale * Math.sqrt(9500000 / (obase.width * obase.height * oscale * oscale));
+                                }
+                                var ovp = opg.getViewport({ scale: oscale });
+                                var ocv = document.createElement('canvas');
+                                ocv.width = Math.floor(ovp.width); ocv.height = Math.floor(ovp.height);
+                                await opg.render({ canvasContext: ocv.getContext('2d'), viewport: ovp }).promise;
+                                var opng = await new Promise(function (res2) { ocv.toBlob(res2, 'image/png'); });
+                                if (!opng) throw new Error('Could not render page ' + okk + '.');
+                                var ores2 = await oworker.recognize(opng);
+                                if (okk > 1) otexts.push('----- Page ' + okk + ' -----');
+                                otexts.push((ores2.data.text || '').trim());
+                                oconf.push(ores2.data.confidence || 0);
+                            }
+                            try { opdf.destroy(); } catch (oe2) {}
+                            var otext = otexts.join('\n\n').replace(/[ \t]+\n/g, '\n').trim();
+                            // Page markers alone are not text (same trap as
+                            // PDF to Text): a blank scan must error, not
+                            // download a .txt of markers.
+                            if (!otext.replace(/----- Page \d+ -----/g, '').trim()) throw new Error('No readable text found in this PDF — try a clearer scan, or a text-based PDF.');
+                            var oavg = oconf.length ? Math.round(oconf.reduce(function (a, b) { return a + b; }, 0) / oconf.length) : 0;
+                            qmSetAsync(key, { ok: true, text: otext, b64: qmBytesToB64(new TextEncoder().encode(otext)), pages: on, totalPages: ototal, confidence: oavg });
+                        }
+                    } finally {
+                        try { await oworker.terminate(); } catch (oe3) {}
+                    }
+                    return;
+                }
                 if (typeof PDFLib === 'undefined') throw new Error('PDF library is still loading. Try again in a moment.');
                 var PDFDocument = PDFLib.PDFDocument;
                 if (op === 'count') {

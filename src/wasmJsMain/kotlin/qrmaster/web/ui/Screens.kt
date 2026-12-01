@@ -1094,6 +1094,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
+        ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
         ToolCardDef("Verify PDF Signature", "", "PDF Tools", IconKind.Shield, Color(0xFF15803D), desc = "Check a PDF's digital signature — e.g. e-Aadhaar, signed forms") { it.navigate(Screen.VerifySignature) }
     )
@@ -1684,6 +1685,25 @@ private suspend fun ensurePdfLibsReady(): String? {
     return if (status == "ready") null else "The PDF engine is still loading. Try again in a moment."
 }
 
+/**
+ * Same wait loop for the OCR (Tesseract.js) engine. First use downloads
+ * the reader + language data (~10 MB), so this can take a while on a
+ * slow connection — the 36-second cap matches the download, not just
+ * the script tag.
+ */
+private suspend fun ensureOcrLibReady(): String? {
+    loadOcrLib()
+    var tries = 0
+    var status = ocrLibStatus()
+    while (status != "ready" && tries < 120) {
+        if (status.startsWith("error")) return status.removePrefix("error:")
+        delay(300)
+        tries++
+        status = ocrLibStatus()
+    }
+    return if (status == "ready") null else "The text reader is still loading. Try again in a moment."
+}
+
 /** Minimal JSON string escaping for hand-built op arguments. */
 private fun pdfJsonEsc(s: String): String =
     s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
@@ -1755,11 +1775,14 @@ fun PdfConverterScreen(state: AppState) {
     // Unlock PDF tool state: the password is kept only while this tool
     // is open and cleared on tool switch (see LaunchedEffect below).
     var unlockPassword by remember { mutableStateOf("") }
+    // Scan to Text tool state: 'eng' reads English print, 'hin' reads
+    // Hindi (Devanagari) mixed with English.
+    var ocrLang by remember { mutableStateOf("eng") }
 
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Unlock PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -1776,7 +1799,8 @@ fun PdfConverterScreen(state: AppState) {
         orgOrder = emptyList()
     }
 
-    val toolSpec = if (selectedTool == "Images to PDF") IMAGE_SPEC else PDF_SPEC
+    val toolSpec = if (selectedTool == "Images to PDF") IMAGE_SPEC
+        else if (selectedTool == "Scan to Text") OCR_SPEC else PDF_SPEC
     val multi = selectedTool == "Merge PDF" || selectedTool == "Images to PDF"
 
     fun runOp(op: String, args: String, onOk: (JsonObject) -> Unit) {
@@ -1784,6 +1808,10 @@ fun PdfConverterScreen(state: AppState) {
         scope.launch {
             val libErr = ensurePdfLibsReady()
             if (libErr != null) { busy = false; errorText = libErr; return@launch }
+            if (op.startsWith("ocr")) {
+                val ocrErr = ensureOcrLibReady()
+                if (ocrErr != null) { busy = false; errorText = ocrErr; return@launch }
+            }
             val res = pdfCall(op, args, 300_000)
             busy = false
             when {
@@ -1855,6 +1883,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
+                    Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309))
                 ).forEach { (name, icon, color) ->
                     Column(
@@ -1888,9 +1917,11 @@ fun PdfConverterScreen(state: AppState) {
                     FileZone(
                         state, files, toolSpec,
                         if (selectedTool == "Images to PDF") "PNG or JPG images (up to 10)"
+                        else if (selectedTool == "Scan to Text") "Scanned PDF or photo (max 25 MB)"
                         else "PDF files (max 25 MB each)",
                         bigUploadButton = true,
-                        bigUploadLabel = if (selectedTool == "Images to PDF") "Upload Images" else "Upload PDF"
+                        bigUploadLabel = if (selectedTool == "Images to PDF") "Upload Images"
+                            else if (selectedTool == "Scan to Text") "Upload PDF or Photo" else "Upload PDF"
                     ) { newFiles -> files = if (multi) newFiles else newFiles.take(1) }
                     if (pageCount != null && selectedTool != "Images to PDF") {
                         Text("This PDF has $pageCount page(s).", fontSize = 12.5.sp, color = MutedText)
@@ -2097,6 +2128,26 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Scan to Text" -> {
+                            Text("Reads the printed text out of a scanned PDF or a photo — a form, letter or notice becomes text you can copy, without retyping. Scanned PDFs: the first 10 pages are read.",
+                                fontSize = 12.sp, color = MutedText)
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Text language:", fontSize = 13.sp, color = NavyText)
+                                listOf("eng" to "English", "hin" to "Hindi + English").forEach { (code, label) ->
+                                    FilterChip(
+                                        selected = ocrLang == code,
+                                        onClick = { ocrLang = code },
+                                        label = { Text(label, fontSize = 12.5.sp) },
+                                        shape = RoundedCornerShape(20.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                            Text("First run downloads the text reader (about 10 MB, once only) — reading then takes a few seconds per page. Works best on clear, straight photos of printed text; handwriting is not read.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Unlock PDF" -> {
                             Text("Removes the password from a PDF you are allowed to open — e-Aadhaar, bank statements and other locked files. The password never leaves your browser; the unlocked file opens and prints anywhere. Pages come out as images, so text is no longer selectable.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2206,6 +2257,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
                             "PDF to Text" -> "Convert to Text"
+                            "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
                             else -> "Process"
                         },
@@ -2368,6 +2420,35 @@ fun PdfConverterScreen(state: AppState) {
                                     recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
                                 }
                             }
+                            "Scan to Text" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                val isPdf = f.name.lowercase().endsWith(".pdf") || f.dataUrlMime().contains("pdf")
+                                if (isPdf) {
+                                    runOp("ocrPdf", "{\"pdf\":\"$b64\",\"lang\":\"$ocrLang\"}") { res ->
+                                        resultB64 = res.asyncStr("b64")
+                                        resultName = "scanned-text.txt"
+                                        resultMime = "text/plain"
+                                        resultText = b64Decode(res.asyncStr("b64"))?.decodeToString()
+                                        val chars = resultText?.length ?: 0
+                                        val total = res.asyncStr("totalPages")
+                                        val pages = res.asyncStr("pages")
+                                        statusText = if (total != pages) "Read text from $pages of $total page(s) — $chars characters — download the .txt file or copy the text."
+                                            else "Read text from $pages page(s) — $chars characters — download the .txt file or copy the text."
+                                        recordHistory("Scan to Text", "Scanned text read", "$pages pages")
+                                    }
+                                } else {
+                                    runOp("ocrImage", "{\"image\":\"$b64\",\"mime\":\"${f.dataUrlMime()}\",\"lang\":\"$ocrLang\"}") { res ->
+                                        resultB64 = res.asyncStr("b64")
+                                        resultName = "scanned-text.txt"
+                                        resultMime = "text/plain"
+                                        resultText = b64Decode(res.asyncStr("b64"))?.decodeToString()
+                                        val chars = resultText?.length ?: 0
+                                        statusText = "Read $chars characters from the photo — download the .txt file or copy the text."
+                                        recordHistory("Scan to Text", "Photo text read", "$chars characters")
+                                    }
+                                }
+                            }
                             "Unlock PDF" -> scope.launch {
                                 val f = files.first()
                                 val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
@@ -2448,6 +2529,12 @@ fun PdfConverterScreen(state: AppState) {
                             shape = RoundedCornerShape(11.dp),
                             modifier = Modifier.fillMaxWidth().height(46.dp)
                         ) { Text("Copy text", fontWeight = FontWeight.SemiBold) }
+                        // Show the text on screen too (first 4,000 chars) so
+                        // the user can check it before copying — the full
+                        // text is in the downloaded .txt file.
+                        val shown = resultText!!.take(4000)
+                        Text(shown, fontSize = 13.sp, color = NavyText)
+                        if (resultText!!.length > 4000) Text("… (full text in the downloaded file)", fontSize = 12.sp, color = MutedText)
                     }
                     pageImages.forEachIndexed { i, url ->
                         val bmp = pageBitmaps[i]
