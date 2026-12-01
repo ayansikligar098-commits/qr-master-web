@@ -380,6 +380,10 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         // falls back to Home silently). Added 1 Dec 2026, afternoon run.
         "percentage-calculator" -> state.navigate(Screen.PercentCalc)
         "spin-earn" -> state.navigate(Screen.Spin)
+        // Alias: the feature is titled "Spin & Earn" on screen, so the
+        // natural slug must open it too (a mistyped slug otherwise
+        // falls back to Home silently). Added 1 Dec 2026, evening run.
+        "spin-and-earn" -> state.navigate(Screen.Spin)
         "wallet" -> state.navigate(Screen.Wallet)
         "coins" -> state.navigate(Screen.Coins)
         "tasks" -> state.navigate(Screen.Tasks)
