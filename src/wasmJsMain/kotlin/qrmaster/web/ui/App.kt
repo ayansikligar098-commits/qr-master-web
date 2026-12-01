@@ -375,6 +375,10 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "unit-converter" -> state.navigate(Screen.UnitConvert)
         "currency-converter" -> state.navigate(Screen.CurrencyConvert)
         "percent-calculator" -> state.navigate(Screen.PercentCalc)
+        // Alias: the tool is titled "Percentage Calculator", so the
+        // natural slug must open it too (a mistyped slug otherwise
+        // falls back to Home silently). Added 1 Dec 2026, afternoon run.
+        "percentage-calculator" -> state.navigate(Screen.PercentCalc)
         "spin-earn" -> state.navigate(Screen.Spin)
         "wallet" -> state.navigate(Screen.Wallet)
         "coins" -> state.navigate(Screen.Coins)
