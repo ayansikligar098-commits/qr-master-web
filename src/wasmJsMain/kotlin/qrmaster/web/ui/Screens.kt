@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.onSizeChanged
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -92,8 +96,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
@@ -1090,6 +1097,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Page Numbers", "", "PDF Tools", IconKind.FileText, Color(0xFF2563EB), desc = "Add page numbers to your PDF") { it.openPdf("Page Numbers") },
         ToolCardDef("Sign PDF", "", "PDF Tools", IconKind.Edit, Color(0xFFD97706), desc = "Sign a PDF with your signature") { it.openPdf("Sign PDF") },
         ToolCardDef("N-Up Print", "", "PDF Tools", IconKind.Grid, Color(0xFF059669), desc = "Fit 2 or 4 pages on one A4 sheet — save paper") { it.openPdf("N-Up Print") },
+        ToolCardDef("Mask PDF", "", "PDF Tools", IconKind.EyeOff, Color(0xFF111827), desc = "Hide Aadhaar / PAN numbers behind a black box before sharing") { it.openPdf("Mask PDF") },
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
@@ -1778,11 +1786,43 @@ fun PdfConverterScreen(state: AppState) {
     // Scan to Text tool state: 'eng' reads English print, 'hin' reads
     // Hindi (Devanagari) mixed with English.
     var ocrLang by remember { mutableStateOf("eng") }
+    // Mask PDF tool state: black boxes per page (1-based page -> boxes in
+    // DISPLAYED page points, origin top-left — the same coordinates the
+    // PDF Editor's export burns as opaque rectangles). The current page
+    // is rendered with the editor's renderPage op; boxes are drawn by
+    // dragging on the page image.
+    var maskPage by remember { mutableStateOf(1) }
+    var maskTotal by remember { mutableStateOf<Int?>(null) }
+    var maskBoxes by remember { mutableStateOf<Map<Int, List<List<Float>>>>(emptyMap()) }
+    var maskBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var maskPageW by remember { mutableStateOf(0f) }
+    var maskPageH by remember { mutableStateOf(0f) }
+    var maskLoading by remember { mutableStateOf(false) }
+    var maskDisp by remember { mutableStateOf(IntSize.Zero) }
+    var maskDraft by remember { mutableStateOf<List<Float>?>(null) }
+    var maskSelected by remember { mutableStateOf<Int?>(null) }
+
+    fun renderMaskPage(page: Int) {
+        val f = files.firstOrNull() ?: return
+        scope.launch {
+            if (ensurePdfLibsReady() != null) return@launch
+            val b64 = loadFileBase64(f.id) ?: return@launch
+            maskLoading = true; maskBitmap = null
+            val res = pdfCall("renderPage", "{\"pdf\":\"$b64\",\"page\":$page,\"scale\":1.6}", 120_000)
+            maskLoading = false
+            if (res != null && res.asyncOk() && maskPage == page) {
+                maskBitmap = res.asyncStr("image").let { decodeBitmapFromDataUrl(it) }
+                maskPageW = res.asyncStr("pw").toFloatOrNull() ?: 0f
+                maskPageH = res.asyncStr("ph").toFloatOrNull() ?: 0f
+                maskTotal = res.asyncStr("pages").toIntOrNull()
+            } else if (res != null && !res.asyncOk()) errorText = res.asyncError()
+        }
+    }
 
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -1797,6 +1837,17 @@ fun PdfConverterScreen(state: AppState) {
         resultText = null
         statusText = null; errorText = null
         orgOrder = emptyList()
+        maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
+        maskBitmap = null; maskPageW = 0f; maskPageH = 0f
+        maskDraft = null; maskSelected = null
+    }
+    // Mask PDF: a newly loaded file starts with no boxes, on page 1.
+    LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
+        if (selectedTool == "Mask PDF" && files.isNotEmpty()) {
+            maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
+            maskDraft = null; maskSelected = null
+            renderMaskPage(1)
+        }
     }
 
     val toolSpec = if (selectedTool == "Images to PDF") IMAGE_SPEC
@@ -1878,6 +1929,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("Watermark", IconKind.Star, Color(0xFF9333EA)),
                     Triple("Page Numbers", IconKind.FileText, Color(0xFF2563EB)),
                     Triple("N-Up Print", IconKind.Grid, Color(0xFF059669)),
+                    Triple("Mask PDF", IconKind.EyeOff, Color(0xFF111827)),
                     Triple("Organize PDF", IconKind.Swap, Color(0xFF0D9488)),
                     Triple("Sign PDF", IconKind.Edit, Color(0xFFD97706)),
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
@@ -2082,6 +2134,127 @@ fun PdfConverterScreen(state: AppState) {
                                 fontSize = 12.sp, color = MutedText
                             )
                         }
+                        "Mask PDF" -> {
+                            Text("Drag a box over anything private — an Aadhaar number, a photo, a signature — and it is covered with a solid black box in the downloaded PDF. Mask as many pages as you need; switch pages below.",
+                                fontSize = 12.sp, color = MutedText)
+                            Text("Masking hides the text on screen and in print, but the words underneath stay inside the file — it hides them, it does not erase them. Good for a masked copy to share; not certified removal.",
+                                fontSize = 12.sp, color = MutedText)
+                            if (files.isEmpty()) {
+                                Text("Choose a PDF to start masking.", fontSize = 12.5.sp, color = MutedText)
+                            } else if (maskLoading) {
+                                Text("Loading page $maskPage…", fontSize = 12.5.sp, color = MutedText)
+                            } else if (maskBitmap != null && maskPageW > 0f && maskPageH > 0f) {
+                                val total = pageCount ?: maskTotal ?: 0
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = { if (maskPage > 1) { maskPage -= 1; maskSelected = null; renderMaskPage(maskPage) } },
+                                        enabled = maskPage > 1, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("‹ Prev", fontSize = 12.5.sp) }
+                                    Text("Page $maskPage of $total", fontSize = 13.sp, color = NavyText,
+                                        modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                    OutlinedButton(
+                                        onClick = { if (maskPage < total) { maskPage += 1; maskSelected = null; renderMaskPage(maskPage) } },
+                                        enabled = maskPage < total, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Next ›", fontSize = 12.5.sp) }
+                                }
+                                val boxes = maskBoxes[maskPage].orEmpty()
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .aspectRatio(maskPageW / maskPageH)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFF3F2FA))
+                                        .onSizeChanged { maskDisp = it }
+                                        .pointerInput(maskPage, maskBitmap) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    var down = awaitPointerEvent()
+                                                    while (down.type != PointerEventType.Press) down = awaitPointerEvent()
+                                                    val start = down.changes.firstOrNull()?.position ?: continue
+                                                    down.changes.firstOrNull()?.consume()
+                                                    var cur = start
+                                                    var released = false
+                                                    while (!released) {
+                                                        val ev = awaitPointerEvent()
+                                                        val ch = ev.changes.firstOrNull() ?: break
+                                                        cur = ch.position
+                                                        if (ev.type == PointerEventType.Move) {
+                                                            ch.consume()
+                                                            maskDraft = listOf(
+                                                                min(start.x, cur.x), min(start.y, cur.y),
+                                                                abs(cur.x - start.x), abs(cur.y - start.y)
+                                                            )
+                                                        } else if (ev.type == PointerEventType.Release) released = true
+                                                    }
+                                                    val d = maskDraft; maskDraft = null
+                                                    if (d != null && maskDisp.width > 0 && d[2] > 6f && d[3] > 6f) {
+                                                        val sx = maskPageW / maskDisp.width.toFloat()
+                                                        val sy = maskPageH / maskDisp.height.toFloat()
+                                                        val box = listOf(d[0] * sx, d[1] * sy, d[2] * sx, d[3] * sy)
+                                                        val list = maskBoxes[maskPage].orEmpty() + listOf(box)
+                                                        maskBoxes = maskBoxes + (maskPage to list)
+                                                        maskSelected = list.size - 1
+                                                    } else {
+                                                        // A tap, not a drag: select the box
+                                                        // under the finger, or clear the selection.
+                                                        val sx = maskPageW / maskDisp.width.toFloat()
+                                                        val sy = maskPageH / maskDisp.height.toFloat()
+                                                        val px = cur.x * sx; val py = cur.y * sy
+                                                        maskSelected = maskBoxes[maskPage].orEmpty()
+                                                            .indexOfLast { b -> px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3] }
+                                                            .takeIf { it >= 0 }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    androidx.compose.foundation.Image(
+                                        maskBitmap!!, contentDescription = "Page $maskPage",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Canvas(Modifier.fillMaxSize()) {
+                                        val sx = size.width / maskPageW
+                                        val sy = size.height / maskPageH
+                                        boxes.forEachIndexed { idx, b ->
+                                            drawRect(Color.Black,
+                                                topLeft = Offset(b[0] * sx, b[1] * sy),
+                                                size = Size(b[2] * sx, b[3] * sy))
+                                            if (idx == maskSelected) drawRect(Color(0xFF7C3AED),
+                                                topLeft = Offset(b[0] * sx, b[1] * sy),
+                                                size = Size(b[2] * sx, b[3] * sy),
+                                                style = Stroke(width = 3f))
+                                        }
+                                        maskDraft?.let { d ->
+                                            drawRect(Color.Black.copy(alpha = 0.7f),
+                                                topLeft = Offset(d[0], d[1]), size = Size(d[2], d[3]))
+                                        }
+                                    }
+                                }
+                                val totalBoxes = maskBoxes.values.sumOf { it.size }
+                                Text(
+                                    if (totalBoxes == 0) "Drag on the page to draw a black box over the text to hide."
+                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — tap a box to select it, then remove it if needed.",
+                                    fontSize = 12.sp, color = MutedText
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val sel = maskSelected
+                                            if (sel != null) {
+                                                val list = boxes.toMutableList(); list.removeAt(sel)
+                                                maskBoxes = maskBoxes + (maskPage to list); maskSelected = null
+                                            }
+                                        },
+                                        enabled = maskSelected != null, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Remove selected box", fontSize = 12.5.sp) }
+                                    OutlinedButton(
+                                        onClick = { maskBoxes = maskBoxes + (maskPage to emptyList()); maskSelected = null },
+                                        enabled = boxes.isNotEmpty(), shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Clear this page", fontSize = 12.5.sp) }
+                                }
+                            } else {
+                                Text("Could not render this page. Try another PDF.", fontSize = 12.5.sp, color = MutedText)
+                            }
+                        }
                         "Organize PDF" -> {
                             val order = orgOrder.ifEmpty { (1..(pageCount ?: 0)).toList() }
                             if (files.isEmpty()) {
@@ -2252,6 +2425,7 @@ fun PdfConverterScreen(state: AppState) {
                             "Watermark" -> "Add Watermark"
                             "Page Numbers" -> "Add Page Numbers"
                             "N-Up Print" -> "Make N-Up PDF"
+                            "Mask PDF" -> "Download Masked PDF"
                             "Organize PDF" -> "Save Organized PDF"
                             "Sign PDF" -> "Sign PDF"
                             "PDF Metadata" -> "Save Metadata"
@@ -2263,7 +2437,8 @@ fun PdfConverterScreen(state: AppState) {
                         },
                         enabled = files.isNotEmpty() && (selectedTool != "Merge PDF" || files.size >= 2)
                             && (selectedTool != "Sign PDF" || signFiles.isNotEmpty() || signName.isNotBlank())
-                            && (selectedTool != "Unlock PDF" || unlockPassword.isNotBlank()),
+                            && (selectedTool != "Unlock PDF" || unlockPassword.isNotBlank())
+                            && (selectedTool != "Mask PDF" || maskBoxes.values.any { it.isNotEmpty() }),
                         busy = busy
                     ) {
                         resultB64 = null; pageImages = emptyList()
@@ -2363,6 +2538,50 @@ fun PdfConverterScreen(state: AppState) {
                                     statusText = "Packed $total page(s) onto $sheets A4 sheet(s) ($nupPerSheet per sheet)."
                                     recordHistory("N-Up Print", "N-up PDF made", "$total pages → $sheets sheets")
                                 }
+                            }
+                            "Mask PDF" -> scope.launch {
+                                val f = files.first()
+                                val total = pageCount ?: maskTotal ?: 0
+                                if (total <= 0) { errorText = "Could not read this PDF."; return@launch }
+                                val maskedCount = maskBoxes.values.sumOf { it.size }
+                                if (maskedCount == 0) { errorText = "Drag a box over the text to hide first."; return@launch }
+                                busy = true; errorText = null; statusText = "Building your masked PDF…"
+                                if (ensurePdfLibsReady() != null) { busy = false; errorText = "PDF library is still loading. Try again in a moment."; return@launch }
+                                val b64 = loadFileBase64(f.id) ?: run { busy = false; errorText = "Could not read the file."; return@launch }
+                                // Reuses the PDF Editor's export (editorExportStart):
+                                // every page is copied as-is and each mask box
+                                // is burned as an opaque black rectangle.
+                                val args = buildJsonObject {
+                                    put("pdf", b64)
+                                    put("pages", buildJsonArray {
+                                        for (p in 1..total) {
+                                            add(buildJsonObject {
+                                                put("src", p - 1); put("rot", 0)
+                                                put("objects", buildJsonArray {
+                                                    maskBoxes[p].orEmpty().forEach { b ->
+                                                        add(buildJsonObject {
+                                                            put("t", "redact")
+                                                            put("x", b[0].toDouble()); put("y", b[1].toDouble())
+                                                            put("w", b[2].toDouble()); put("h", b[3].toDouble())
+                                                            put("color", "#000000"); put("opacity", 1.0)
+                                                            put("border", 0.0); put("fill", true)
+                                                            put("rot", 0.0); put("font", ""); put("align", "")
+                                                        })
+                                                    }
+                                                })
+                                            })
+                                        }
+                                    })
+                                }
+                                editorExportStart(args.toString())
+                                val res = awaitAsync("editor", 300_000)
+                                busy = false
+                                if (res == null) { errorText = "Export timed out. Try a smaller PDF."; return@launch }
+                                if (!res.asyncOk()) { errorText = res.asyncError(); return@launch }
+                                resultB64 = res.asyncStr("b64")
+                                resultName = "masked.pdf"
+                                statusText = "Masked $maskedCount area(s) on $total page(s) — download the masked PDF."
+                                recordHistory("Mask PDF", "PDF masked", "$maskedCount area(s)")
                             }
                             "Organize PDF" -> scope.launch {
                                 val f = files.first()

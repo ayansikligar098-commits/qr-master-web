@@ -265,6 +265,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "Page Numbers" -> "page-numbers"
         "PDF Metadata" -> "pdf-metadata"
         "N-Up Print" -> "n-up-print"
+        "Mask PDF" -> "mask-pdf"
         "Organize PDF" -> "organize-pdf"
         "Sign PDF" -> "sign-pdf"
         "PDF to Word" -> "pdf-to-word"
@@ -348,6 +349,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "page-numbers" -> state.openPdf("Page Numbers")
         "pdf-metadata" -> state.openPdf("PDF Metadata")
         "n-up-print" -> state.openPdf("N-Up Print")
+        "mask-pdf" -> state.openPdf("Mask PDF")
         "organize-pdf" -> state.openPdf("Organize PDF")
         "sign-pdf" -> state.openPdf("Sign PDF")
         "pdf-to-word" -> state.openPdf("PDF to Word")
@@ -360,6 +362,10 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "barcode-generator" -> state.navigate(Screen.Barcode)
         "qr-scanner" -> state.navigate(Screen.QrScan)
         "image-tools" -> state.navigate(Screen.ImageTools)
+        // Alias: the hub's tool pages call it "Photo Tools" in their
+        // breadcrumbs, so the natural slug must open it too (a mistyped
+        // slug otherwise falls back to Home silently). Added 2 Dec 2026.
+        "photo-tools" -> state.navigate(Screen.ImageTools)
         "scanner" -> state.navigate(Screen.Scanner)
         "remove-background" -> state.navigate(Screen.RemoveBg)
         "resize-image" -> state.navigate(Screen.ResizeImage)
