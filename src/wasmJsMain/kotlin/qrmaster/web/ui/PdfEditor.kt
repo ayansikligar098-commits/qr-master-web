@@ -322,6 +322,7 @@ fun PdfEditorScreen(state: AppState) {
     val vScroll = rememberScrollState() // hoisted: page switches scroll back to the top
     var propsOpen by remember { mutableStateOf(false) } // Properties panel: on demand (selection / toggle), never permanent
     var railOpen by remember { mutableStateOf(true) } // thumbnails rail: toggleable from the bottom bar
+    var railInitDone by remember { mutableStateOf(false) } // narrow screen par rail band se shuru hota hai (neeche LaunchedEffect)
     var busy by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -1402,23 +1403,27 @@ fun PdfEditorScreen(state: AppState) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackedHeader = maxWidth < 640.dp
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
-                        contentAlignment = Alignment.Center) {
-                        QrIcon(IconKind.Edit, Color.White, size = 22.dp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("PDF Editor", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText)
-                        Text("All Tools › PDF Tools › PDF Editor — edits are burned into the real PDF on download.",
-                            fontSize = 12.5.sp, color = MutedText)
-                    }
-                    if (pages.isNotEmpty() && !stackedHeader) {
-                        EditorHeaderButtons(openNewPdf, { download() }, busy)
+                // PDF khuli ho aur screen tang ho to title wali line
+                // chhod do — page ko zyada unchai mile (mobile par
+                // viewport bahut chhota pad jata tha, zoom 16%).
+                if (!stackedHeader || pages.isEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
+                            contentAlignment = Alignment.Center) {
+                            QrIcon(IconKind.Edit, Color.White, size = 22.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("PDF Editor", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                            Text("All Tools › PDF Tools › PDF Editor — edits are burned into the real PDF on download.",
+                                fontSize = 12.5.sp, color = MutedText)
+                        }
+                        if (pages.isNotEmpty() && !stackedHeader) {
+                            EditorHeaderButtons(openNewPdf, { download() }, busy)
+                        }
                     }
                 }
                 if (pages.isNotEmpty() && stackedHeader) {
-                    Spacer(Modifier.height(10.dp))
                     Row(Modifier.fillMaxWidth()) {
                         EditorHeaderButtons(openNewPdf, { download() }, busy)
                     }
@@ -1463,6 +1468,10 @@ fun PdfEditorScreen(state: AppState) {
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
               val wide = maxWidth >= 980.dp
+              // Mobile par thumbnails rail khula rakhne se page ki chaudi
+              // ~95dp hi bachti thi (zoom 16%) — tang screen par rail band
+              // shuru ho; user bottom bar ke "Pages" se khol sakta hai.
+              LaunchedEffect(wide) { if (!railInitDone) { railOpen = wide; railInitDone = true } }
               // Full editor workspace (owner's order): opening a PDF opens
               // a real edit page — a full-width toolbar on top, page
               // thumbnails on the left, the page itself large and centred.
@@ -1490,7 +1499,8 @@ fun PdfEditorScreen(state: AppState) {
                     Spacer(Modifier.height(8.dp))
                     // tabs (Fill Form appears only when the open PDF
                     // actually has fillable form fields)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         val tabList = listOf(
                             EdTab.Edit to "Edit & Annotate",
                             EdTab.Sign to "Fill & Sign",
@@ -1499,7 +1509,7 @@ fun PdfEditorScreen(state: AppState) {
                             listOf(EdTab.Form to "Fill Form (${formFields.size})") else emptyList()
                         tabList.forEach { (t, label) ->
                             FilterChip(selected = tab == t, onClick = { tab = t },
-                                label = { Text(label, fontSize = 12.5.sp) },
+                                label = { Text(label, fontSize = 12.5.sp, maxLines = 1) },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White))
