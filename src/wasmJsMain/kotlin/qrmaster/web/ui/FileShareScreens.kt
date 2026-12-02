@@ -491,7 +491,7 @@ private fun FileShareContent(state: AppState) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier.size(42.dp).clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFFF0EAFE)),
+                                        .background(Color(0xFFEAF1FE)),
                                     contentAlignment = Alignment.Center
                                 ) { QrIcon(IconKind.FileText, PurplePrimary, size = 22.dp) }
                                 Spacer(Modifier.width(11.dp))
@@ -618,7 +618,7 @@ private fun FileShareContent(state: AppState) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(38.dp).clip(RoundedCornerShape(9.dp))
-                                    .background(Color(0xFFF0EAFE)),
+                                    .background(Color(0xFFEAF1FE)),
                                 contentAlignment = Alignment.Center
                             ) { QrIcon(IconKind.FileText, PurplePrimary, size = 20.dp) }
                             Spacer(Modifier.width(10.dp))
@@ -745,7 +745,7 @@ private fun FsUploadingPane(
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF0EAFE)),
+                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEAF1FE)),
                 contentAlignment = Alignment.Center
             ) { QrIcon(IconKind.Upload, PurplePrimary, size = 22.dp) }
             Spacer(Modifier.width(11.dp))
@@ -992,7 +992,7 @@ fun ShareDownloadScreen(state: AppState) {
                     else -> {
                         Box(
                             Modifier.size(62.dp).clip(RoundedCornerShape(15.dp))
-                                .background(Color(0xFFF0EAFE)),
+                                .background(Color(0xFFEAF1FE)),
                             contentAlignment = Alignment.Center
                         ) { QrIcon(IconKind.FileText, PurplePrimary, size = 32.dp) }
                         Spacer(Modifier.height(13.dp))

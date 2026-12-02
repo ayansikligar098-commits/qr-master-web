@@ -841,7 +841,7 @@ fun UnitScreen(state: AppState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                         LabeledDropdown("From", cat.units.map { "${it.name} (${it.symbol})" }, fromIndex, { fromIndex = it }, Modifier.weight(1f))
                         Box(
-                            Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFF0EAFE))
+                            Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFEAF1FE))
                                 .clickable { val t = fromIndex; fromIndex = toIndex; toIndex = t },
                             contentAlignment = Alignment.Center
                         ) { QrIcon(IconKind.Swap, PurplePrimary, size = 19.dp) }
@@ -991,7 +991,7 @@ fun CurrencyScreen(state: AppState) {
                                 LabeledDropdown("From", currencies.map { "${it.code} — ${it.name}" }, fromIdx,
                                     { fromCode = currencies[it].code }, Modifier.weight(1f))
                                 Box(
-                                    Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFF0EAFE))
+                                    Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFEAF1FE))
                                         .clickable { val t = fromCode; fromCode = toCode; toCode = t },
                                     contentAlignment = Alignment.Center
                                 ) { QrIcon(IconKind.Swap, PurplePrimary, size = 19.dp) }

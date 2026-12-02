@@ -84,7 +84,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -181,10 +184,10 @@ fun fmtRupees(paise: Long): String = "₹" + FirebaseApi.fmtPaise(paise)
 fun PageHeader(icon: IconKind, title: String, subtitle: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
+            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(PurplePrimary),
             contentAlignment = Alignment.Center
         ) {
-            QrIcon(icon, Color.White, size = 23.dp)
+            QrIcon(icon, Color.White, size = 27.dp)
         }
         Spacer(Modifier.width(13.dp))
         Column {
@@ -427,8 +430,6 @@ fun ScreenContent(state: AppState) {
         Screen.About -> AboutScreen(state)
         Screen.FileShare -> FileShareScreen(state)
         Screen.ZipExtract -> ZipExtractScreen(state)
-        Screen.VerifySignature -> VerifySignatureScreen(state)
-        Screen.XGiftChecker -> XGiftCheckerScreen(state)
         Screen.ShareDownload -> ShareDownloadScreen(state)
         Screen.CustomPage -> CustomPageScreen(state)
     }
@@ -536,7 +537,7 @@ fun homeTools(): List<ToolCardDef> = listOf(
     ToolCardDef("Compress PDF", "PDF Tools", "PDF", IconKind.Compress, Color(0xFFEA580C)) { it.navigate(Screen.CompressPdf) },
     ToolCardDef("Remove BG", "Photo Tools", "Productivity", IconKind.Star, Color(0xFF7C3AED)) { it.navigate(Screen.RemoveBg) },
     ToolCardDef("Passport Photo", "Photo Tools", "Productivity", IconKind.Users, Color(0xFF0284C7)) { it.navigate(Screen.PassportPhoto) },
-    ToolCardDef("File Share", "File Tools", "Productivity", IconKind.Upload, Color(0xFF6D28D9)) { it.navigate(Screen.FileShare) },
+    ToolCardDef("File Share", "File Tools", "Productivity", IconKind.Upload, Color(0xFF2563EB)) { it.navigate(Screen.FileShare) },
     ToolCardDef("ZIP Extract", "File Tools", "Productivity", IconKind.FileText, Color(0xFF0F766E)) { it.navigate(Screen.ZipExtract) },
     ToolCardDef("Resize Image", "Photo Tools", "Productivity", IconKind.Edit, Color(0xFF0D9488)) { it.navigate(Screen.ResizeImage) },
     ToolCardDef("Age Calculator", "Calculators", "Calculators", IconKind.Calendar, Color(0xFFDB2777)) { it.navigate(Screen.AgeCalc) },
@@ -547,7 +548,7 @@ fun homeTools(): List<ToolCardDef> = listOf(
 )
 
 val HeroQrPalette = listOf(
-    Color(0xFF6D28D9), Color(0xFF2563EB), Color(0xFF0D9488), Color(0xFF4F46E5), Color(0xFF7C3AED)
+    Color(0xFF2563EB), Color(0xFF2563EB), Color(0xFF0D9488), Color(0xFF4F46E5), Color(0xFF7C3AED)
 )
 
 /* ---------------- 1) Home Dashboard (reference) ---------------- */
@@ -560,13 +561,12 @@ fun DashboardScreen(state: AppState) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { Spacer(Modifier.height(2.dp)) }
-        item { HeroBanner(state) }
+        item { HeroStrip(state) }
         item { WebNoticeBanner(state) }
+        item { HomeToolsAndCategories(state) }
         item { AppDownloadCard(state) }
         item { UpdateNoticeCard(state) }
         item { CustomButtonsHomeSection(state) }
-        item { PopularToolsSection(state) }
-        item { ToolCategoriesSection(state) }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
@@ -668,7 +668,7 @@ fun CustomButtonsHomeSection(state: AppState) {
                             "route" -> "Tap to open"
                             else -> "Tap to open link"
                         },
-                        customIconKind(b.icon), Color(0xFF6D28D9)
+                        customIconKind(b.icon), Color(0xFF2563EB)
                     ) { openCustomButton(it, b) },
                     Modifier.fillMaxWidth()
                 ) { openCustomButton(state, b) }
@@ -733,9 +733,9 @@ private fun PopularToolCard(t: PopTool, modifier: Modifier, onClick: () -> Unit)
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(t.color.copy(alpha = 0.13f)),
+            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(t.color),
             contentAlignment = Alignment.Center
-        ) { QrIcon(t.icon, t.color, size = 24.dp) }
+        ) { QrIcon(t.icon, Color.White, size = 24.dp) }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(t.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NavyText, maxLines = 1)
@@ -791,9 +791,9 @@ private fun CategoryCard(c: CatDef, modifier: Modifier, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(c.color.copy(alpha = 0.13f)),
+            Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(c.color),
             contentAlignment = Alignment.Center
-        ) { QrIcon(c.icon, c.color, size = 24.dp) }
+        ) { QrIcon(c.icon, Color.White, size = 24.dp) }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(c.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = NavyText, maxLines = 1)
@@ -821,7 +821,7 @@ fun AppDownloadCard(state: AppState) {
             .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.horizontalGradient(
-                    listOf(Color(0xFF6D28D9), Color(0xFF4F46E5), Color(0xFF2563EB))
+                    listOf(Color(0xFF0D3380), Color(0xFF1D4ED8))
                 )
             )
     ) {
@@ -1074,6 +1074,259 @@ fun FloatingChip(icon: IconKind, color: Color, modifier: Modifier) {
     }
 }
 
+
+/* ---------------- Home (approved design: one screen) ---------------- */
+
+@Composable
+fun HeroStrip(state: AppState) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF0D3380), Color(0xFF1D4ED8))))
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 760.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1.05f)) { HeroHeadline() }
+                    Spacer(Modifier.width(28.dp))
+                    Column(Modifier.weight(1f)) { HeroSearch(state) }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+                    HeroHeadline()
+                    Spacer(Modifier.height(12.dp))
+                    HeroSearch(state)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroHeadline() {
+    Text(
+        buildAnnotatedString {
+            append("All-in-One ")
+            withStyle(SpanStyle(color = Color(0xFF9CC2FF))) { append("Online Tools") }
+        },
+        fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = 34.sp
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "PDF, Photo, QR, Calculators, File Share and 39 useful tools — free, fast and easy. Most tools work without sign-up, right on your device.",
+        fontSize = 13.5.sp, color = Color(0xFFC7D8FB), lineHeight = 19.sp
+    )
+}
+
+@Composable
+private fun HeroSearch(state: AppState) {
+    var q by remember { mutableStateOf("") }
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
+            .background(Color.White).padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QrIcon(IconKind.Search, MutedText, size = 18.dp)
+        Spacer(Modifier.width(9.dp))
+        androidx.compose.foundation.text.BasicTextField(
+            value = q,
+            onValueChange = { q = it },
+            singleLine = true,
+            textStyle = TextStyle(color = NavyText, fontSize = 13.sp),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onSearch = { state.applySearch(q) }
+            ),
+            decorationBox = { inner ->
+                Box {
+                    if (q.isEmpty()) {
+                        Text(
+                            "Search tools… (e.g. Merge PDF, QR Code, Passport Photo)",
+                            color = MutedText, fontSize = 12.5.sp, maxLines = 1
+                        )
+                    }
+                    inner()
+                }
+            },
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(PurplePrimary)
+                .clickable { state.applySearch(q) }.padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center
+        ) { Text("Search", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+    }
+    Spacer(Modifier.height(9.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        listOf("Start without sign-up", "Phone & computer", "100% Secure").forEach { label ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QrIcon(IconKind.Check, Color(0xFF34D399), size = 14.dp)
+                Spacer(Modifier.width(5.dp))
+                Text(label, fontSize = 12.sp, color = Color(0xFFC7D8FB), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeToolsAndCategories(state: AppState) {
+    val popular = listOf(
+        PopTool("PDF Tools", "Merge, Split, Compress, Scan to Text and more", IconKind.Pdf, Color(0xFFE11D48)) {
+            it.toolsChip = "PDF Tools"; it.navigate(Screen.AllTools)
+        },
+        PopTool("Image Tools", "Passport photo, Resize, Remove BG, Compress", IconKind.Image, Color(0xFF16A34A)) {
+            it.toolsChip = "Image Tools"; it.navigate(Screen.AllTools)
+        },
+        PopTool("QR Tools", "Create & scan QR codes, barcodes too", IconKind.Qr, Color(0xFF7C3AED)) {
+            it.toolsChip = "QR Tools"; it.navigate(Screen.AllTools)
+        },
+        PopTool("Passport Photo", "Create passport size photos (all countries)", IconKind.Person, Color(0xFF0284C7)) {
+            it.navigate(Screen.PassportPhoto)
+        },
+        PopTool("Merge PDF", "Combine many PDFs into one file", IconKind.Merge, Color(0xFFDC2626)) {
+            it.openPdf("Merge PDF")
+        },
+        PopTool("File Share", "5 GB free — link, QR and a 6-letter code", IconKind.Share, Color(0xFF2563EB)) {
+            it.navigate(Screen.FileShare)
+        },
+        PopTool("Spin & Earn", "Spin daily, earn rewards, withdraw to UPI", IconKind.Spin, Color(0xFFDB2777)) {
+            it.navigate(Screen.Spin)
+        },
+        PopTool("QR Generator", "Link, UPI, Wi-Fi, WhatsApp and more", IconKind.Qr, Color(0xFF4338CA)) {
+            it.openQr(QrPreset("Website URL", "Website URL", ""))
+        },
+        PopTool("Premium", "10 GB share, 10 spins daily, free credits", IconKind.Crown, Color(0xFFF59E0B)) {
+            it.navigate(Screen.Premium)
+        }
+    )
+    val cats = listOf(
+        CatDef("QR & Barcode", "QR Tools", IconKind.Qr, Color(0xFF7C3AED), qrCatalog().size),
+        CatDef("PDF Tools", "PDF Tools", IconKind.Pdf, Color(0xFFE11D48), pdfCatalog().size),
+        CatDef("Image Tools", "Image Tools", IconKind.Image, Color(0xFF16A34A), imageCatalog().size),
+        CatDef("Converters & Calculators", "Converters", IconKind.Calc, Color(0xFFEA580C), converterCatalog().size),
+        CatDef("File Tools", "More", IconKind.Share, Color(0xFF2563EB), visibleFileTools(state).size),
+        CatDef("Earn & Rewards", "More", IconKind.Gift, Color(0xFFDB2777), visibleEarnTools(state).size)
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 1000.dp) {
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1.85f)) {
+                    SectionHeaderRow("Popular Tools") {
+                        state.toolsChip = "All Tools"; state.navigate(Screen.AllTools)
+                    }
+                    Spacer(Modifier.height(11.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        popular.chunked(3).forEach { rowTools ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                rowTools.forEach { t -> HomePopCard(t, Modifier.weight(1f)) { t.target(state) } }
+                                repeat(3 - rowTools.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    SectionHeaderRow("Tool Categories") {
+                        state.toolsChip = "All Tools"; state.navigate(Screen.AllTools)
+                    }
+                    Spacer(Modifier.height(11.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cats.forEach { c ->
+                            HomeCategoryRow(c, Modifier.fillMaxWidth()) {
+                                state.toolsChip = c.chipKey
+                                state.navigate(Screen.AllTools)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Column {
+                SectionHeaderRow("Popular Tools") {
+                    state.toolsChip = "All Tools"; state.navigate(Screen.AllTools)
+                }
+                Spacer(Modifier.height(11.dp))
+                val cols = if (maxWidth >= 600.dp) 2 else 1
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    popular.chunked(cols).forEach { rowTools ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowTools.forEach { t -> HomePopCard(t, Modifier.weight(1f)) { t.target(state) } }
+                            repeat(cols - rowTools.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                SectionHeaderRow("Tool Categories") {
+                    state.toolsChip = "All Tools"; state.navigate(Screen.AllTools)
+                }
+                Spacer(Modifier.height(11.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cats.forEach { c ->
+                        HomeCategoryRow(c, Modifier.fillMaxWidth()) {
+                            state.toolsChip = c.chipKey
+                            state.navigate(Screen.AllTools)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePopCard(t: PopTool, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(104.dp)
+            .shadow(4.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(t.color),
+            contentAlignment = Alignment.Center
+        ) { QrIcon(t.icon, Color.White, size = 26.dp) }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            Text(t.desc, fontSize = 11.5.sp, color = MutedText, maxLines = 3, lineHeight = 14.sp)
+        }
+        Text("›", fontSize = 20.sp, color = MutedText)
+    }
+}
+
+@Composable
+private fun HomeCategoryRow(c: CatDef, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(60.dp)
+            .shadow(4.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(c.color),
+            contentAlignment = Alignment.Center
+        ) { QrIcon(c.icon, Color.White, size = 26.dp) }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1)
+            Text("${c.count} Tools", fontSize = 11.5.sp, color = MutedText)
+        }
+        Text("›", fontSize = 20.sp, color = MutedText)
+    }
+}
+
 /* ---------------- 2) All Tools (reference) ---------------- */
 
 /* The tool catalogue, shared by the All Tools page (sections)
@@ -1081,18 +1334,10 @@ fun FloatingChip(icon: IconKind, color: Color, modifier: Modifier) {
 fun qrCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("QR Generator", "", "QR Tools", IconKind.Qr, Color(0xFF4338CA), desc = "Create custom QR codes instantly") { it.openQr(QrPreset("Website URL", "Website URL", "")) },
         ToolCardDef("QR Scanner", "", "QR Tools", IconKind.Scan, Color(0xFF0891B2), desc = "Scan and read QR codes") { it.navigate(Screen.QrScan) },
-        ToolCardDef("Wi-Fi QR", "", "QR Tools", IconKind.Zap, Color(0xFF2563EB), desc = "Share Wi-Fi with a QR code") { it.openQr(QrPreset("Wi-Fi", "Wi-Fi Name (SSID)", "WIFI:T:WPA;S:;P:;;")) },
-        ToolCardDef("Website QR", "", "QR Tools", IconKind.Grid, Color(0xFF059669), desc = "Create a QR for any website") { it.openQr(QrPreset("Website URL", "Website URL", "")) },
-        ToolCardDef("WhatsApp QR", "", "QR Tools", IconKind.Play, Color(0xFF16A34A), desc = "Open a WhatsApp chat with QR") { it.openQr(QrPreset("WhatsApp", "WhatsApp Number", "https://wa.me/")) },
-        ToolCardDef("Instagram QR", "", "QR Tools", IconKind.Image, Color(0xFFDB2777), desc = "QR for your Instagram profile") { it.openQr(QrPreset("Instagram", "Instagram Username", "https://instagram.com/")) },
-        ToolCardDef("Telegram QR", "", "QR Tools", IconKind.Share, Color(0xFF0284C7), desc = "QR for your Telegram username") { it.openQr(QrPreset("Telegram", "Telegram Username", "https://t.me/")) },
-        ToolCardDef("UPI QR", "", "QR Tools", IconKind.Wallet, Color(0xFF7C3AED), desc = "Accept UPI payments with QR") { it.openQr(QrPreset("UPI Payment", "UPI ID", "upi://pay?pa=&pn=")) },
-        ToolCardDef("Contact QR", "", "QR Tools", IconKind.Users, Color(0xFFEA580C), desc = "Share contact details with QR") { it.openQr(QrPreset("Contact Card", "Contact Details", "BEGIN:VCARD\nVERSION:3.0\nFN:\nTEL:\nEND:VCARD")) },
         ToolCardDef("Barcode Generator", "", "QR Tools", IconKind.Barcode, Color(0xFF334155), desc = "Create barcodes in seconds") { it.navigate(Screen.Barcode) }
     )
 fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF Editor", "", "PDF Tools", IconKind.Edit, Color(0xFF7C3AED), desc = "Edit, annotate and manage PDF files") { it.navigate(Screen.PdfEditor) },
-        ToolCardDef("PDF Converter", "", "PDF Tools", IconKind.Pdf, Color(0xFFE11D48), desc = "Convert files to and from PDF") { it.navigate(Screen.PdfConverter) },
         ToolCardDef("Merge PDF", "", "PDF Tools", IconKind.Merge, Color(0xFFDC2626), desc = "Combine many PDFs into one") { it.openPdf("Merge PDF") },
         ToolCardDef("Split PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF7C3AED), desc = "Split a PDF into separate files") { it.openPdf("Split PDF") },
         ToolCardDef("Compress PDF", "", "PDF Tools", IconKind.Compress, Color(0xFFEA580C), desc = "Reduce PDF file size without quality loss") { it.navigate(Screen.CompressPdf) },
@@ -1104,17 +1349,13 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Mask PDF", "", "PDF Tools", IconKind.EyeOff, Color(0xFF111827), desc = "Hide Aadhaar / PAN numbers behind a black box before sharing") { it.openPdf("Mask PDF") },
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
-        ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF into an editable Word document") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
-        ToolCardDef("Verify PDF Signature", "", "PDF Tools", IconKind.Shield, Color(0xFF15803D), desc = "Check a PDF's digital signature — e.g. e-Aadhaar, signed forms") { it.navigate(Screen.VerifySignature) }
     )
 fun imageCatalog(): List<ToolCardDef> = listOf(
-        ToolCardDef("Image Tools", "", "Image Tools", IconKind.Image, Color(0xFF16A34A), desc = "All image tools in one place") { it.navigate(Screen.ImageTools) },
         ToolCardDef("Document Scanner", "", "Image Tools", IconKind.Scan, Color(0xFF2563EB), desc = "Scan documents with your camera") { it.navigate(Screen.Scanner) },
         ToolCardDef("Compress Image", "", "Image Tools", IconKind.Compress, Color(0xFFEA580C), desc = "Reduce image size without quality loss") { it.navigate(Screen.CompressImage) },
-        ToolCardDef("Compress to KB", "", "Image Tools", IconKind.Compress, Color(0xFFC2410C), desc = "Shrink a photo to an exact KB size") { it.navigate(Screen.CompressKb) },
         ToolCardDef("Signature Maker", "", "Image Tools", IconKind.Edit, Color(0xFF1D4ED8), desc = "Make a clean signature from a photo") { it.navigate(Screen.SignatureMaker) },
         ToolCardDef("Crop & Flip", "", "Image Tools", IconKind.Swap, Color(0xFF0891B2), desc = "Crop, rotate and flip photos") { it.navigate(Screen.CropRotate) },
         ToolCardDef("Join Photos", "", "Image Tools", IconKind.Grid, Color(0xFF059669), desc = "Combine photos into one image") { it.navigate(Screen.JoinPhotos) },
@@ -1133,22 +1374,57 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) }
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
-        ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF6D28D9), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },
+        ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF2563EB), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },
         ToolCardDef("ZIP Extract", "", "More", IconKind.FileText, Color(0xFF0F766E), desc = "Open a ZIP and download the files inside — right in your browser") { it.navigate(Screen.ZipExtract) },
-        ToolCardDef("X Gift Checker", "", "More", IconKind.Gift, Color(0xFF111827), desc = "Check if an X (Twitter) account can receive a Premium gift") { it.navigate(Screen.XGiftChecker) }
     )
 fun earnCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Tasks & Earn", "", "More", IconKind.Task, Color(0xFFD97706), desc = "Complete tasks and earn rewards") { it.navigate(Screen.Tasks) },
         ToolCardDef("Spin & Earn", "", "More", IconKind.Spin, Color(0xFF7C3AED), desc = "Spin the wheel and win daily") { it.navigate(Screen.Spin) },
-        ToolCardDef("Coins", "", "More", IconKind.Star, Color(0xFFF59E0B), desc = "Coin balance, history and gift-card redeem") { it.navigate(Screen.Coins) },
         ToolCardDef("Bonus Code", "", "More", IconKind.Gift, Color(0xFFDB2777), desc = "Redeem a bonus code for rewards") { it.navigate(Screen.Bonus) }
     )
+
+
+/** Earn cards apne-apne Feature Control switch se band hote hain —
+ *  All Tools, Home ke counts aur mega panel teeno yahi list use
+ *  karte hain taaki pravesh har jagah ek saath band ho. */
+fun visibleEarnTools(state: AppState): List<ToolCardDef> = earnCatalog().filter { t ->
+    when (t.name) {
+        "Tasks & Earn" -> state.featureCfg?.tasksEnabled != false
+        "Coins" -> state.coinEnabled != false
+        "Bonus Code" -> state.featureCfg?.bonusEnabled != false
+        "Spin & Earn" -> state.featureCfg?.spinEnabled != false
+        else -> true
+    }
+}
+
+/** File Share switch band ho to File Share card har listing se
+ *  gayab; ZIP Extract us switch se bandha NAHI hai — wo hamesha
+ *  dikhta hai. */
+fun visibleFileTools(state: AppState): List<ToolCardDef> =
+    if (state.fileShareEnabled == false)
+        fileCatalog().filter { it.name != "File Share" } else fileCatalog()
+
+/** Mega panel ki 6 category columns (top bar wala All Tools panel). */
+data class MegaCategory(
+    val name: String, val chipKey: String, val icon: IconKind, val color: Color,
+    val tools: List<ToolCardDef>
+)
+
+fun megaCategories(state: AppState): List<MegaCategory> = listOf(
+    MegaCategory("QR & Barcode", "QR Tools", IconKind.Qr, Color(0xFF7C3AED), qrCatalog()),
+    MegaCategory("PDF Tools", "PDF Tools", IconKind.Pdf, Color(0xFFE11D48), pdfCatalog()),
+    MegaCategory("Image Tools", "Image Tools", IconKind.Image, Color(0xFF16A34A), imageCatalog()),
+    MegaCategory("Converters & Calculators", "Converters", IconKind.Calc, Color(0xFFEA580C), converterCatalog()),
+    MegaCategory("File Tools", "More", IconKind.Share, Color(0xFF2563EB), visibleFileTools(state)),
+    MegaCategory("Earn & Rewards", "More", IconKind.Gift, Color(0xFFDB2777), visibleEarnTools(state))
+)
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun AllToolsScreen(state: AppState) {
     var chip by remember { mutableStateOf(state.toolsChip) }
     var query by remember { mutableStateOf(state.searchQuery) }
+    LaunchedEffect(state.toolsChip) { if (chip != state.toolsChip) chip = state.toolsChip }
     // (filter key, label shown, icon) — keys stay stable, labels are display text.
     val tabs = listOf(
         Triple("All Tools", "All Tools", IconKind.Grid),
@@ -1165,26 +1441,12 @@ fun AllToolsScreen(state: AppState) {
     val pdfTools = pdfCatalog()
     val imageTools = imageCatalog()
     val converters = converterCatalog()
-    // Earn cards bhi apne-apne Feature Control switch se band hote
-    // hain (sidebar ke saath-saath yahan se bhi pravesh band).
-    val earnTools = earnCatalog().filter { t ->
-        when (t.name) {
-            "Tasks & Earn" -> state.featureCfg?.tasksEnabled != false
-            "Coins" -> state.coinEnabled != false
-            "Bonus Code" -> state.featureCfg?.bonusEnabled != false
-            "Spin & Earn" -> state.featureCfg?.spinEnabled != false
-            else -> true
-        }
-    }
-    // File Share switch band ho to All Tools se card bhi gayab
-    // (sidebar wala pravesh App.kt me band hota hai). ZIP Extract us
-    // switch se bandha NAHI hai — wo hamesha dikhta hai.
-    val fileTools = if (state.fileShareEnabled == false)
-        fileCatalog().filter { it.name != "File Share" } else fileCatalog()
+    val earnTools = visibleEarnTools(state)
+    val fileTools = visibleFileTools(state)
     // Admin custom buttons — All Tools placement wale.
     val customTools = webCustomButtons(state, "tools").map { b ->
         ToolCardDef(
-            b.title, "", "More", customIconKind(b.icon), Color(0xFF6D28D9),
+            b.title, "", "More", customIconKind(b.icon), Color(0xFF2563EB),
             desc = when (b.action) {
                 "page" -> "Tap to read"
                 "route" -> "Tap to open"
@@ -1213,22 +1475,27 @@ fun AllToolsScreen(state: AppState) {
         item {
             Column(
                 Modifier.fillMaxWidth()
-                    .shadow(4.dp, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF7C3AED), Color(0xFF6D28D9), Color(0xFF4F46E5))
-                        )
-                    )
-                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .shadow(4.dp, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Text("All Tools", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Explore powerful tools for PDF, Image, QR, Converters and more.",
-                    fontSize = 13.sp, color = Color.White.copy(alpha = 0.88f)
-                )
-                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("All Tools", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = NavyText)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "Every Kitnook tool in one place — big app-style cards grouped by category, each with its own logo. Search by name or pick a category.",
+                            fontSize = 13.sp, color = MutedText
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(PurplePrimary),
+                        contentAlignment = Alignment.Center
+                    ) { QrIcon(IconKind.Grid, Color.White, size = 27.dp) }
+                }
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -1363,7 +1630,7 @@ val QrTypes = listOf(
 )
 
 val QrColorOptions = listOf(
-    Color(0xFF6D28D9), Color(0xFF2563EB), Color(0xFF16A34A),
+    Color(0xFF2563EB), Color(0xFF2563EB), Color(0xFF16A34A),
     Color(0xFFEA580C), Color(0xFFDC2626), Color(0xFF111111),
     Color(0xFFFFFFFF)
 )
@@ -3632,7 +3899,7 @@ fun WalletScreen(state: AppState) {
                 // Balance card (reference: purple gradient)
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFF5B21B6))))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFF1D4ED8))))
                         .padding(20.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4075,7 +4342,7 @@ fun TasksScreen(state: AppState) {
                     ) {
                         Box(
                             Modifier.size(44.dp).clip(RoundedCornerShape(11.dp))
-                                .background(Color(0xFFF0EAFE)),
+                                .background(Color(0xFFEAF1FE)),
                             contentAlignment = Alignment.Center
                         ) {
                             QrIcon(IconKind.Task, PurplePrimary, size = 22.dp)
@@ -4703,7 +4970,7 @@ fun PremiumScreen(state: AppState) {
         item {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF312E81), Color(0xFF6D28D9), Color(0xFF4338CA))))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF312E81), Color(0xFF2563EB), Color(0xFF4338CA))))
                     .padding(22.dp)
             ) {
               BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -5373,7 +5640,7 @@ fun PlaceholderScreen(state: AppState, title: String) {
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFF0EAFE)),
+                    Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFEAF1FE)),
                     contentAlignment = Alignment.Center
                 ) {
                     QrIcon(IconKind.Gear, PurplePrimary, size = 27.dp)

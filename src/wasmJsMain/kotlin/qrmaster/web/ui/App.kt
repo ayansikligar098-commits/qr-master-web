@@ -3,6 +3,7 @@ package qrmaster.web.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -73,13 +75,13 @@ enum class Screen {
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
     AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc,
     Bonus, Invite, History, Notifications, Support, About,
-    FileShare, ShareDownload, CustomPage, ZipExtract, VerifySignature, XGiftChecker
+    FileShare, ShareDownload, CustomPage, ZipExtract
 }
 
 data class QrPreset(val typeLabel: String, val fieldLabel: String, val initialContent: String)
 
-val NavyText = Color(0xFF191938)
-val MutedText = Color(0xFF6E6A85)
+val NavyText = Color(0xFF0E1B33)
+val MutedText = Color(0xFF43536E)
 
 class AppState {
     private val _screen = mutableStateOf(Screen.Dashboard)
@@ -310,8 +312,6 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.Placeholder -> ""
     Screen.FileShare -> "file-share"
     Screen.ZipExtract -> "zip-extract"
-    Screen.VerifySignature -> "verify-signature"
-    Screen.XGiftChecker -> "x-gift-checker"
     Screen.ShareDownload -> if (state.shareId.isNotBlank()) "s/${state.shareId}" else ""
     Screen.CustomPage -> if (state.customPageId.isNotBlank()) "p/${state.customPageId}" else ""
 }
@@ -372,6 +372,10 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         // slug otherwise falls back to Home silently). Added 2 Dec 2026.
         "photo-tools" -> state.navigate(Screen.ImageTools)
         "scanner" -> state.navigate(Screen.Scanner)
+        // Alias: the All Tools card is titled "Document Scanner", so
+        // the natural slug must open it too (a mistyped slug otherwise
+        // falls back to Home silently). Added 2 Dec 2026, evening run.
+        "document-scanner" -> state.navigate(Screen.Scanner)
         "remove-background" -> state.navigate(Screen.RemoveBg)
         "resize-image" -> state.navigate(Screen.ResizeImage)
         "passport-photo" -> state.navigate(Screen.PassportPhoto)
@@ -409,8 +413,6 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "login" -> state.navigate(Screen.Login)
         "file-share" -> state.navigate(Screen.FileShare)
         "zip-extract" -> state.navigate(Screen.ZipExtract)
-        "verify-signature" -> state.navigate(Screen.VerifySignature)
-        "x-gift-checker" -> state.navigate(Screen.XGiftChecker)
         else -> return false
     }
     return true
@@ -525,7 +527,7 @@ fun App() {
                     Box(
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
                             .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF232038))
+                            .background(Color(0xFF0A2A6C))
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(toast, color = Color.White, style = MaterialTheme.typography.bodyMedium)
@@ -540,115 +542,152 @@ fun App() {
 
 @Composable
 fun DesktopShell(state: AppState) {
-    Row(Modifier.fillMaxSize()) {
-        Sidebar(state, Modifier.width(252.dp).fillMaxHeight())
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            TopBar(state)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                ScreenContent(state)
-            }
+    var megaOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(state, megaOpen) { megaOpen = !megaOpen }
+        if (megaOpen) {
+            MegaPanel(state) { megaOpen = false }
         }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            ScreenContent(state)
+        }
+        SiteFooter(state)
     }
 }
 
 @Composable
 fun MobileShell(state: AppState) {
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
-                Sidebar(state, Modifier.width(272.dp).fillMaxHeight()) {
-                    scope.launch { drawerState.close() }
-                }
-            }
-        }
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LogoMark(32.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Kitnook", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = NavyText)
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(38.dp).clip(CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    .clickable { state.navigate(Screen.AllTools) },
+                contentAlignment = Alignment.Center
+            ) { QrIcon(IconKind.Search, MutedText, size = 19.dp) }
+            Spacer(Modifier.width(8.dp))
+            if (state.user == null) {
                 Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
-                        .clickable { scope.launch { drawerState.open() } },
+                    Modifier.height(38.dp).clip(RoundedCornerShape(11.dp))
+                        .background(PurplePrimary)
+                        .clickable { state.navigate(Screen.Login) }
+                        .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
-                ) {
-                    QrIcon(IconKind.Menu, MaterialTheme.colorScheme.onSurface, size = 22.dp)
-                }
-                Spacer(Modifier.width(6.dp))
-                LogoMark(30.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("Kitnook", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = NavyText)
-                Spacer(Modifier.weight(1f))
-                if (state.user != null && state.coinEnabled != false) {
+                ) { Text("Sign Up", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
+            } else {
+                if (state.coinEnabled != false) {
                     CoinChip(state)
                     Spacer(Modifier.width(8.dp))
                 }
                 AvatarButton(state)
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                ScreenContent(state)
-            }
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                val items = listOf(
-                    Triple(Screen.Dashboard, IconKind.Home, "Home"),
-                    Triple(Screen.AllTools, IconKind.Grid, "Tools"),
-                    Triple(Screen.QrGenerator, IconKind.Qr, "QR"),
-                    Triple(Screen.Wallet, IconKind.Wallet, "Wallet"),
-                    Triple(Screen.Premium, IconKind.Crown, "Premium")
+        }
+        MobilePillsRow(state)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            ScreenContent(state)
+        }
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            val items = listOf(
+                Triple(Screen.Dashboard, IconKind.Home, "Home"),
+                Triple(Screen.AllTools, IconKind.Grid, "Tools"),
+                Triple(Screen.Wallet, IconKind.Wallet, "Wallet"),
+                Triple(Screen.Premium, IconKind.Crown, "Premium"),
+                Triple(Screen.Settings, IconKind.Person, "Profile")
+            )
+            items.forEach { (s, icon, label) ->
+                val selected = if (s == Screen.Settings) {
+                    state.screen == Screen.Settings || state.screen == Screen.Login
+                } else state.screen == s
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = {
+                        if (s == Screen.Settings) {
+                            state.navigate(if (state.user != null) Screen.Settings else Screen.Login)
+                        } else state.navigate(s)
+                    },
+                    icon = { QrIcon(icon, if (selected) PurplePrimary else MutedText, size = 21.dp) },
+                    label = { Text(label, fontSize = 11.sp) }
                 )
-                items.forEach { (s, icon, label) ->
-                    NavigationBarItem(
-                        selected = state.screen == s,
-                        onClick = { if (s == Screen.QrGenerator) state.openQr(null) else state.navigate(s) },
-                        icon = { QrIcon(icon, if (state.screen == s) PurplePrimary else MutedText, size = 21.dp) },
-                        label = { Text(label, fontSize = 11.sp) }
-                    )
-                }
             }
         }
     }
 }
 
-/** Final brand logo (loaded once from the site root; vector mark until it arrives). */
-object BrandLogo {
-    var bitmap by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    var started = false
+/** Mobile category pills row (approved design): one-tap category
+ *  jumps directly under the top bar. */
+@Composable
+private fun MobilePillsRow(state: AppState) {
+    val pills = listOf(
+        "Home" to "Home", "All Tools" to "All Tools", "PDF Tools" to "PDF Tools",
+        "Image Tools" to "Image Tools", "QR Tools" to "QR Tools",
+        "Calculators" to "Converters", "File Share" to "File Share", "Premium" to "Premium"
+    )
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        pills.forEach { (label, key) ->
+            val active = when (key) {
+                "Home" -> state.screen == Screen.Dashboard
+                "All Tools" -> state.screen == Screen.AllTools && state.toolsChip == "All Tools"
+                "File Share" -> state.screen == Screen.FileShare
+                "Premium" -> state.screen == Screen.Premium
+                else -> state.screen == Screen.AllTools && state.toolsChip == key
+            }
+            Box(
+                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp))
+                    .background(if (active) PurplePrimary else Color.White)
+                    .border(1.dp, if (active) PurplePrimary else MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                    .clickable {
+                        when (key) {
+                            "Home" -> state.navigate(Screen.Dashboard)
+                            "File Share" -> state.navigate(Screen.FileShare)
+                            "Premium" -> state.navigate(Screen.Premium)
+                            "All Tools" -> { state.toolsChip = "All Tools"; state.navigate(Screen.AllTools) }
+                            else -> { state.toolsChip = key; state.navigate(Screen.AllTools) }
+                        }
+                    }
+                    .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (active) Color.White else MutedText
+                )
+            }
+        }
+    }
 }
 
+/** The Kitnook "K" logo (approved design): blue gradient tile with
+ *  a bold white K — the website's official mark. */
 @Composable
 fun LogoMark(size: androidx.compose.ui.unit.Dp) {
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        if (!BrandLogo.started) {
-            BrandLogo.started = true
-            scope.launch {
-                try {
-                    val dataUrl = fetchResourceDataUrl("/logo-mark.png")
-                    if (dataUrl != null) BrandLogo.bitmap = decodeBitmapFromDataUrl(dataUrl)
-                } catch (e: Exception) { }
-            }
-        }
-    }
-    val bmp = BrandLogo.bitmap
-    if (bmp != null) {
-        androidx.compose.foundation.Image(
-            bitmap = bmp,
-            contentDescription = "Kitnook",
-            modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.29f))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF4A86FF), Color(0xFF2563EB), Color(0xFF1E40AF))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "K",
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = (size.value * 0.58f).sp
         )
-    } else {
-        Box(
-            Modifier.size(size).clip(RoundedCornerShape(size * 0.28f))
-                .background(PurplePrimary),
-            contentAlignment = Alignment.Center
-        ) {
-            QrIcon(IconKind.Logo, Color.White, size = size * 0.68f)
-        }
     }
 }
 
@@ -692,239 +731,289 @@ fun CoinChip(state: AppState) {
 }
 
 @Composable
-fun TopBar(state: AppState) {
-    var query by remember { mutableStateOf("") }
-    Row(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun TopLink(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(if (active) Color(0xFFEAF1FE) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        // Search (reference: wide rounded field)
-        Row(
-            Modifier.weight(1f).widthIn(max = 560.dp).height(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QrIcon(IconKind.Search, MutedText, size = 19.dp)
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp),
-                cursorBrush = SolidColor(PurplePrimary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { state.applySearch(query) }),
-                decorationBox = { inner ->
-                    Box {
-                        if (query.isEmpty()) {
-                            Text(
-                                "Search for tools... (e.g., QR, PDF converter, calculator)",
-                                color = MutedText, fontSize = 13.sp, maxLines = 1
-                            )
-                        }
-                        inner()
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.weight(0.6f))
-        // Theme toggle
-        Box(
-            Modifier.size(38.dp).clip(CircleShape)
-                .clickable {
-                    state.darkMode = !state.darkMode
-                    try {
-                        window.localStorage.setItem("qm_dark", if (state.darkMode) "1" else "0")
-                    } catch (e: Exception) { }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            QrIcon(if (state.darkMode) IconKind.Moon else IconKind.Sun, MutedText, size = 20.dp)
-        }
-        Spacer(Modifier.width(4.dp))
-        // Bell -> Notifications page; the dot lights only when the
-        // Notifications screen found an announcement or pending items.
-        Box(
-            Modifier.size(38.dp).clip(CircleShape)
-                .clickable { state.navigate(Screen.Notifications) },
-            contentAlignment = Alignment.Center
-        ) {
-            QrIcon(IconKind.Bell, MutedText, size = 20.dp)
-            if (state.notifDot) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 7.dp)
-                        .size(8.dp).clip(CircleShape).background(Color(0xFFEF4444))
-                )
-            }
-        }
-        if (state.user != null && state.coinEnabled != false) {
-            Spacer(Modifier.width(8.dp))
-            CoinChip(state)
-        }
-        Spacer(Modifier.width(8.dp))
-        AvatarButton(state)
+        Text(
+            label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
+            color = if (active) PurpleDeep else MutedText
+        )
     }
 }
 
 @Composable
-fun Sidebar(state: AppState, modifier: Modifier = Modifier, onNavigate: () -> Unit = {}) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier.background(colors.surface)
-            .border(0.dp, Color.Transparent)
-            .padding(horizontal = 14.dp, vertical = 16.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
+fun TopBar(state: AppState, megaOpen: Boolean, onToggleMega: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LogoMark(36.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("Kitnook", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = NavyText)
-        }
-        Spacer(Modifier.height(22.dp))
-
-        NavItem(state, Screen.Dashboard, IconKind.Home, "Home", onNavigate)
-        NavItem(state, Screen.AllTools, IconKind.Grid, "All Tools", onNavigate)
-        NavItem(state, Screen.Wallet, IconKind.Wallet, "Wallet", onNavigate)
-        if (state.featureCfg?.spinEnabled != false) {
-            NavItem(state, Screen.Spin, IconKind.Spin, "Spin & Earn", onNavigate, badge = "New")
-        }
-        if (state.coinEnabled != false) {
-            NavItem(state, Screen.Coins, IconKind.Star, "Coins", onNavigate)
-        }
-        if (state.fileShareEnabled != false) {
-            NavItem(state, Screen.FileShare, IconKind.Upload, "File Share", onNavigate, badge = "New")
-        }
-        if (state.featureCfg?.bonusEnabled != false) {
-            NavItem(state, Screen.Bonus, IconKind.Gift, "Bonus Code", onNavigate)
-        }
-        if (state.featureCfg?.inviteEnabled != false) {
-            NavItem(state, Screen.Invite, IconKind.Users, "Invite & Earn", onNavigate)
-        }
-        if (state.featureCfg?.premiumEnabled != false) {
-            NavItem(state, Screen.Premium, IconKind.Crown, "Premium", onNavigate, crownGold = true)
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Tools", color = MutedText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
-        Spacer(Modifier.height(6.dp))
-        NavItem(state, Screen.History, IconKind.Clock, "History", onNavigate)
-        NavItem(state, Screen.Settings, IconKind.Gear, "Settings", onNavigate)
-        if (state.featureCfg?.supportEnabled != false) {
-            NavItem(state, Screen.Support, IconKind.Help, "Help & Support", onNavigate)
-        }
-        NavItem(state, Screen.About, IconKind.Info, "About Us", onNavigate)
-
-        Spacer(Modifier.height(26.dp))
-        // Go Premium card (reference: light lavender)
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFFF0EAFE))
-                .padding(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                QrIcon(IconKind.Crown, Color(0xFFF59E0B), size = 18.dp)
-                Spacer(Modifier.width(7.dp))
-                Text("Go Premium", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyText)
+            Row(
+                Modifier.clip(RoundedCornerShape(10.dp))
+                    .clickable { state.navigate(Screen.Dashboard) }
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LogoMark(36.dp)
+                Spacer(Modifier.width(9.dp))
+                Text("Kitnook", fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, color = NavyText)
             }
-            Spacer(Modifier.height(3.dp))
-            Text("Unlock More Features", color = MutedText, fontSize = 11.5.sp)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.width(16.dp))
+            TopLink("Home", state.screen == Screen.Dashboard) { state.navigate(Screen.Dashboard) }
+            TopLink("All Tools ▾", megaOpen) { onToggleMega() }
+            TopLink("PDF Tools", state.screen == Screen.AllTools && state.toolsChip == "PDF Tools") {
+                state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools)
+            }
+            TopLink("Image Tools", state.screen == Screen.AllTools && state.toolsChip == "Image Tools") {
+                state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools)
+            }
+            TopLink("QR Tools", state.screen == Screen.AllTools && state.toolsChip == "QR Tools") {
+                state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools)
+            }
+            TopLink("Calculators", state.screen == Screen.AllTools && state.toolsChip == "Converters") {
+                state.toolsChip = "Converters"; state.navigate(Screen.AllTools)
+            }
+            TopLink("File Share", state.screen == Screen.FileShare) { state.navigate(Screen.FileShare) }
+            TopLink("Premium", state.screen == Screen.Premium) { state.navigate(Screen.Premium) }
+            Spacer(Modifier.weight(1f))
+            // Search -> All Tools (its search field takes over there)
             Box(
-                Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp))
-                    .background(PurplePrimary)
-                    .clickable { state.navigate(Screen.Premium); onNavigate() },
+                Modifier.size(40.dp).clip(CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    .clickable { state.toolsChip = "All Tools"; state.navigate(Screen.AllTools) },
+                contentAlignment = Alignment.Center
+            ) { QrIcon(IconKind.Search, MutedText, size = 19.dp) }
+            Spacer(Modifier.width(6.dp))
+            // Theme toggle
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .clickable {
+                        state.darkMode = !state.darkMode
+                        try {
+                            window.localStorage.setItem("qm_dark", if (state.darkMode) "1" else "0")
+                        } catch (e: Exception) { }
+                    },
+                contentAlignment = Alignment.Center
+            ) { QrIcon(if (state.darkMode) IconKind.Moon else IconKind.Sun, MutedText, size = 20.dp) }
+            // Bell -> Notifications; dot lights from the screen's checks.
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .clickable { state.navigate(Screen.Notifications) },
                 contentAlignment = Alignment.Center
             ) {
-                Text("Upgrade Now", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                QrIcon(IconKind.Bell, MutedText, size = 20.dp)
+                if (state.notifDot) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 8.dp)
+                            .size(8.dp).clip(CircleShape).background(Color(0xFFEF4444))
+                    )
+                }
+            }
+            if (state.user != null) {
+                if (state.coinEnabled != false) {
+                    Spacer(Modifier.width(6.dp))
+                    CoinChip(state)
+                }
+                Spacer(Modifier.width(8.dp))
+                AvatarButton(state)
+            } else {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(11.dp))
+                        .border(1.5.dp, PurplePrimary, RoundedCornerShape(11.dp))
+                        .clickable { state.navigate(Screen.Login) }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text("Sign In", color = PurpleDeep, fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(11.dp))
+                        .background(PurplePrimary)
+                        .clickable { state.navigate(Screen.Login) }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text("Sign Up", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+    }
+}
+
+/** All Tools mega panel (approved design): full-width dropdown under
+ *  the top bar — all tools in 6 category columns, small icon + name
+ *  lines, one screen, no internal scrolling. */
+@Composable
+fun MegaPanel(state: AppState, onClose: () -> Unit) {
+    val cats = megaCategories(state)
+    val total = cats.sumOf { it.tools.size }
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 22.dp, vertical = 14.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            cats.forEach { cat ->
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                            .clickable {
+                                state.toolsChip = cat.chipKey
+                                state.navigate(Screen.AllTools)
+                                onClose()
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(cat.color),
+                            contentAlignment = Alignment.Center
+                        ) { QrIcon(cat.icon, Color.White, size = 17.dp) }
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(cat.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 2, lineHeight = 15.sp)
+                            Text("${cat.tools.size} Tools", fontSize = 10.5.sp, color = MutedText)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    cat.tools.forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { t.action(state); onClose() }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(t.color),
+                                contentAlignment = Alignment.Center
+                            ) { QrIcon(t.icon, Color.White, size = 13.dp) }
+                            Spacer(Modifier.width(8.dp))
+                            Text(t.name, fontSize = 12.5.sp, color = Color(0xFF24334F), maxLines = 1)
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
-        // Download the Android app (compact; version shows once the
-        // version feed has loaded — see AppState.loadAppRelease).
-        Row(
-            Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFEFE9FF))
-                .clickable { downloadAppAction(state); onNavigate() }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QrIcon(IconKind.Download, PurplePrimary, size = 18.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("Download App", color = PurpleDeep, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            val rel = state.appRelease
-            if (rel != null && rel.versionName.isNotBlank()) {
-                Spacer(Modifier.weight(1f))
-                Text("v${rel.versionName}", color = MutedText, fontSize = 11.sp)
-            }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+        Spacer(Modifier.height(9.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$total tools in 6 categories — tap any tool to open it.", fontSize = 12.5.sp, color = MutedText)
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.height(34.dp).clip(RoundedCornerShape(9.dp))
+                    .border(1.5.dp, PurplePrimary, RoundedCornerShape(9.dp))
+                    .clickable { onClose() }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("Close", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PurpleDeep) }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.height(34.dp).clip(RoundedCornerShape(9.dp))
+                    .background(PurplePrimary)
+                    .clickable {
+                        state.toolsChip = "All Tools"
+                        state.navigate(Screen.AllTools)
+                        onClose()
+                    }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("Open All Tools Page →", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White) }
         }
-        Spacer(Modifier.height(10.dp))
+    }
+}
+
+/** Big navy footer (approved design) — brand + link columns, Kitnook
+ *  only: no personal data anywhere. */
+@Composable
+fun SiteFooter(state: AppState) {
+    Column(
+        Modifier.fillMaxWidth().background(NavyFooter)
+            .padding(horizontal = 22.dp, vertical = 16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+            Column(Modifier.weight(1.3f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LogoMark(30.dp)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Kitnook", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                }
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    "Kitnook is your all-in-one online toolbox — PDF, photo, QR, calculators and file sharing in one place, built to be fast and easy for everyone.",
+                    color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "Most tools work right on your device, free and without sign-up. Premium adds bigger file sharing, more daily spins and free credits.",
+                    color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text("39 Tools · 6 Categories", color = Color(0xFFC7D8FB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            FooterColumn(
+                "Quick Links",
+                listOf(
+                    "Home" to { state.navigate(Screen.Dashboard) },
+                    "All Tools" to { state.toolsChip = "All Tools"; state.navigate(Screen.AllTools) },
+                    "Premium" to { state.navigate(Screen.Premium) },
+                    "Download App" to { downloadAppAction(state) },
+                    "About Us" to { state.navigate(Screen.About) }
+                ),
+                Modifier.weight(0.7f)
+            )
+            FooterColumn(
+                "Tool Categories",
+                listOf(
+                    "PDF Tools" to { state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools) },
+                    "Image Tools" to { state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools) },
+                    "QR & Barcode" to { state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools) },
+                    "Calculators" to { state.toolsChip = "Converters"; state.navigate(Screen.AllTools) },
+                    "File Tools" to { state.toolsChip = "More"; state.navigate(Screen.AllTools) }
+                ),
+                Modifier.weight(0.8f)
+            )
+            FooterColumn(
+                "Support",
+                listOf(
+                    "Help & Support" to { state.navigate(Screen.Support) },
+                    "My Tickets" to { state.navigate(Screen.Support) },
+                    "Spin & Earn" to { state.navigate(Screen.Spin) },
+                    "Wallet" to { state.navigate(Screen.Wallet) }
+                ),
+                Modifier.weight(0.7f)
+            )
+        }
+        Spacer(Modifier.height(13.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+        Spacer(Modifier.height(9.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+        }
     }
 }
 
 @Composable
-fun NavItem(
-    state: AppState,
-    target: Screen,
-    icon: IconKind,
-    label: String,
-    onNavigate: () -> Unit,
-    badge: String? = null,
-    placeholder: String? = null,
-    crownGold: Boolean = false
-) {
-    val selected = if (placeholder != null) {
-        state.screen == Screen.Placeholder && state.placeholderTitle == placeholder
-    } else {
-        state.screen == target
-    }
-    Row(
-        Modifier.fillMaxWidth().height(41.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Color(0xFFEFE9FF) else Color.Transparent)
-            .clickable {
-                if (placeholder != null) state.openPlaceholder(placeholder) else state.navigate(target)
-                onNavigate()
-            }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        QrIcon(
-            icon,
-            when {
-                selected -> PurplePrimary
-                crownGold -> Color(0xFFF59E0B)
-                else -> Color(0xFF6E6A85)
-            },
-            size = 19.dp
-        )
-        Spacer(Modifier.width(11.dp))
-        Text(
-            label,
-            color = if (selected) PurplePrimary else Color(0xFF3B3852),
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = 13.5.sp
-        )
-        if (badge != null) {
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier.clip(RoundedCornerShape(6.dp)).background(PurplePrimary)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            }
+private fun FooterColumn(title: String, links: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Spacer(Modifier.height(7.dp))
+        links.forEach { (label, action) ->
+            Text(
+                label, color = Color(0xFFA9C0EE), fontSize = 12.5.sp,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { action() }
+                    .padding(horizontal = 2.dp, vertical = 3.dp)
+            )
         }
     }
-    Spacer(Modifier.height(2.dp))
 }

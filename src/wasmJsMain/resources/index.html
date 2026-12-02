@@ -34,12 +34,12 @@
         #qm-drop-overlay {
             display: none;
             position: fixed; inset: 0; z-index: 99999;
-            background: rgba(124, 58, 237, 0.10);
+            background: rgba(37, 99, 235, 0.10);
             pointer-events: none;
         }
         #qm-drop-overlay .qm-drop-box {
             position: absolute; inset: 22px;
-            border: 3px dashed #7C3AED; border-radius: 22px;
+            border: 3px dashed #2563EB; border-radius: 22px;
             background: rgba(255, 255, 255, 0.88);
             display: flex; align-items: center; justify-content: center;
             font-family: 'Segoe UI', Arial, sans-serif;
@@ -316,7 +316,7 @@
                     description: o.description || 'Kitnook payment',
                     order_id: o.order_id,
                     prefill: o.prefill || {},
-                    theme: { color: '#6D28D9' },
+                    theme: { color: '#2563EB' },
                     handler: function (resp) {
                         window.__qmRzp = JSON.stringify({
                             state: 'paid',
@@ -855,7 +855,7 @@
                     var wdoc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
                     var wtxt = (args.text || '').trim();
                     if (!wtxt) throw new Error('Enter the watermark text first.');
-                    var wpng = qmTextPng(wtxt, 54, args.color || '#7C3AED', true, -30,
+                    var wpng = qmTextPng(wtxt, 54, args.color || '#2563EB', true, -30,
                         args.opacity == null ? 0.16 : args.opacity);
                     if (!wpng) throw new Error('The watermark could not be rendered.');
                     var wimg2 = await wdoc.embedPng(wpng.dataUrl);
@@ -2196,7 +2196,7 @@
             }
             // Watermark first (under the user's objects).
             if (args.watermark && args.watermark.text) {
-                var wm = qmTextPng(args.watermark.text, 54, args.watermark.color || '#7C3AED', true, -30,
+                var wm = qmTextPng(args.watermark.text, 54, args.watermark.color || '#2563EB', true, -30,
                     args.watermark.opacity == null ? 0.16 : args.watermark.opacity);
                 if (wm) {
                     var wimg = await out.embedPng(wm.dataUrl);

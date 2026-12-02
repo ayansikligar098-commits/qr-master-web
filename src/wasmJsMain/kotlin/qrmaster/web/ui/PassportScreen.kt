@@ -996,7 +996,7 @@ private fun PpPresetRow(m: PpModel, p: PassportPreset) {
     val selected = m.presetId == p.id
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color(0xFFEDE9FE) else Color(0xFFFBFAFF))
+            .background(if (selected) Color(0xFFEAF1FE) else Color(0xFFFBFAFF))
             .clickable { m.presetId = p.id; m.reframe() }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically

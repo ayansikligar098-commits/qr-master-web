@@ -211,7 +211,7 @@ fun InviteScreen(state: AppState) {
                         Text("Your referral code", fontSize = 12.5.sp, color = MutedText, fontWeight = FontWeight.Medium)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(
-                                Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFF0EAFE))
+                                Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFEAF1FE))
                                     .padding(horizontal = 16.dp, vertical = 11.dp)
                             ) {
                                 Text(myCode.ifBlank { "…" }, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary)
@@ -664,7 +664,7 @@ fun SupportScreen(state: AppState) {
                     replies.forEach { r ->
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-                                .background(if (r.from == "admin") Color(0xFFF0EAFE) else Color(0xFFF7F6FC))
+                                .background(if (r.from == "admin") Color(0xFFEAF1FE) else Color(0xFFF7F6FC))
                                 .padding(10.dp)
                         ) {
                             Text(if (r.from == "admin") "Support Team" else "You", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
@@ -713,7 +713,7 @@ fun SupportScreen(state: AppState) {
 private fun SupportBanner() {
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF8B5CF6), Color(0xFF6D28D9), Color(0xFF5B21B6))))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF8B5CF6), Color(0xFF2563EB), Color(0xFF1D4ED8))))
             .padding(horizontal = 26.dp, vertical = 24.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -740,13 +740,13 @@ private fun SupportCardsRow(onFaq: () -> Unit, onGuides: () -> Unit, onContact: 
         if (maxWidth >= 720.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 SupportInfoCard(Modifier.weight(1f), IconKind.Help, Color(0xFF7C3AED), Color(0xFFEFE9FD), "FAQs", "Find quick answers", onFaq)
-                SupportInfoCard(Modifier.weight(1f), IconKind.FileText, Color(0xFF6D28D9), Color(0xFFEFE9FD), "Guides", "How to use features", onGuides)
+                SupportInfoCard(Modifier.weight(1f), IconKind.FileText, Color(0xFF2563EB), Color(0xFFEFE9FD), "Guides", "How to use features", onGuides)
                 SupportInfoCard(Modifier.weight(1f), IconKind.Chat, Color(0xFF16A34A), Color(0xFFDFF3E4), "Contact Us", "Chat on WhatsApp", onContact)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SupportInfoCard(Modifier.fillMaxWidth(), IconKind.Help, Color(0xFF7C3AED), Color(0xFFEFE9FD), "FAQs", "Find quick answers", onFaq)
-                SupportInfoCard(Modifier.fillMaxWidth(), IconKind.FileText, Color(0xFF6D28D9), Color(0xFFEFE9FD), "Guides", "How to use features", onGuides)
+                SupportInfoCard(Modifier.fillMaxWidth(), IconKind.FileText, Color(0xFF2563EB), Color(0xFFEFE9FD), "Guides", "How to use features", onGuides)
                 SupportInfoCard(Modifier.fillMaxWidth(), IconKind.Chat, Color(0xFF16A34A), Color(0xFFDFF3E4), "Contact Us", "Chat on WhatsApp", onContact)
             }
         }

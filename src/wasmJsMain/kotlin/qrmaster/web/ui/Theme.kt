@@ -7,43 +7,47 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val PurplePrimary = Color(0xFF6D28D9)
-val PurpleDeep = Color(0xFF5B21B6)
+// Kitnook premium-blue design system (approved design, Dec 2026):
+// royal blue primary, deep navy, white cards on a pale blue-grey page.
+val PurplePrimary = Color(0xFF2563EB)
+val PurpleDeep = Color(0xFF1D4ED8)
 val BlueAccent = Color(0xFF2563EB)
-val LightBg = Color(0xFFF6F6FB)
-val DarkBg = Color(0xFF0F0D1A)
-val DarkSurface = Color(0xFF1B1830)
-val DarkSidebar = Color(0xFF17142A)
+val NavyDeep = Color(0xFF0A2A6C)
+val NavyFooter = Color(0xFF061C4A)
+val LightBg = Color(0xFFF4F7FD)
+val DarkBg = Color(0xFF081226)
+val DarkSurface = Color(0xFF0E1B33)
+val DarkSidebar = Color(0xFF0A1730)
 
 private val LightColors = lightColorScheme(
     primary = PurplePrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEDE9FE),
+    primaryContainer = Color(0xFFEAF1FE),
     onPrimaryContainer = PurpleDeep,
     secondary = BlueAccent,
     background = LightBg,
-    onBackground = Color(0xFF1E1B2E),
+    onBackground = Color(0xFF0E1B33),
     surface = Color.White,
-    onSurface = Color(0xFF1E1B2E),
-    surfaceVariant = Color(0xFFEFEAFB),
-    onSurfaceVariant = Color(0xFF5B5670),
-    outline = Color(0xFFDDD6F3),
+    onSurface = Color(0xFF0E1B33),
+    surfaceVariant = Color(0xFFEAF1FE),
+    onSurfaceVariant = Color(0xFF43536E),
+    outline = Color(0xFFE2EAF6),
     error = Color(0xFFDC2626)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFA78BFA),
-    onPrimary = Color(0xFF2A1650),
-    primaryContainer = Color(0xFF3B2A63),
-    onPrimaryContainer = Color(0xFFE9E4FF),
+    primary = Color(0xFF7FB0FF),
+    onPrimary = Color(0xFF0A2A6C),
+    primaryContainer = Color(0xFF1E3A8A),
+    onPrimaryContainer = Color(0xFFC7D8FB),
     secondary = Color(0xFF7FB0FF),
     background = DarkBg,
-    onBackground = Color(0xFFF1EEFB),
+    onBackground = Color(0xFFEAF1FE),
     surface = DarkSurface,
-    onSurface = Color(0xFFF1EEFB),
-    surfaceVariant = Color(0xFF262142),
-    onSurfaceVariant = Color(0xFFB9B3D9),
-    outline = Color(0xFF3A3560),
+    onSurface = Color(0xFFEAF1FE),
+    surfaceVariant = Color(0xFF16294D),
+    onSurfaceVariant = Color(0xFFA9C0EE),
+    outline = Color(0xFF24406E),
     error = Color(0xFFF87171)
 )
 
