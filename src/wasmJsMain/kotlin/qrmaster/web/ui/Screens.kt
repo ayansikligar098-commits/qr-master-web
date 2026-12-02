@@ -1120,6 +1120,7 @@ private fun HeroHeadline() {
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HeroSearch(state: AppState) {
     var q by remember { mutableStateOf("") }
