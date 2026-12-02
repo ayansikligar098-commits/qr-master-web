@@ -281,6 +281,18 @@ private suspend fun ensureEditorLibs(): String? {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
+fun EditorHeaderButtons(onOpenNew: () -> Unit, onDownload: () -> Unit, busy: Boolean) {
+    OutlinedButton(onClick = onOpenNew) { Text("Open PDF", fontSize = 13.sp) }
+    Spacer(Modifier.width(10.dp))
+    Button(onClick = onDownload, enabled = !busy,
+        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+        shape = RoundedCornerShape(11.dp)) {
+        if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+        else Text("Download PDF", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+    }
+}
+
+@Composable
 fun PdfEditorScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     // The navigation epoch this screen instance was created under. The
@@ -1376,31 +1388,40 @@ fun PdfEditorScreen(state: AppState) {
                 }
             }
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
-                contentAlignment = Alignment.Center) {
-                QrIcon(IconKind.Edit, Color.White, size = 22.dp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("PDF Editor", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText)
-                Text("All Tools › PDF Tools › PDF Editor — edits are burned into the real PDF on download.",
-                    fontSize = 12.5.sp, color = MutedText)
-            }
-            if (pages.isNotEmpty()) {
-                OutlinedButton(onClick = {
-                    files = emptyList(); pages = emptyList(); pdfB64 = null
-                    previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); selectedId = null
-                    formFields = emptyList(); extractRange = ""
-                    savedSession = null
-                    idbClear(PDF_IDB_NAME)
-                }) { Text("Open PDF", fontSize = 13.sp) }
-                Spacer(Modifier.width(10.dp))
-                Button(onClick = { download() }, enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                    shape = RoundedCornerShape(11.dp)) {
-                    if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
-                    else Text("Download PDF", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+        // Header: mobile (tang chaudi) par title + dono buttons ek hi Row
+        // me rakhne se title column ~20dp ki patti ban jata tha aur har
+        // akshar alag line par aa jata tha (Ayan ki photo, 2 Dec raat).
+        // Chaudi < 640dp ho to buttons apni alag line par jate hain.
+        val openNewPdf: () -> Unit = {
+            files = emptyList(); pages = emptyList(); pdfB64 = null
+            previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); selectedId = null
+            formFields = emptyList(); extractRange = ""
+            savedSession = null
+            idbClear(PDF_IDB_NAME)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stackedHeader = maxWidth < 640.dp
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
+                        contentAlignment = Alignment.Center) {
+                        QrIcon(IconKind.Edit, Color.White, size = 22.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("PDF Editor", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                        Text("All Tools › PDF Tools › PDF Editor — edits are burned into the real PDF on download.",
+                            fontSize = 12.5.sp, color = MutedText)
+                    }
+                    if (pages.isNotEmpty() && !stackedHeader) {
+                        EditorHeaderButtons(openNewPdf, { download() }, busy)
+                    }
+                }
+                if (pages.isNotEmpty() && stackedHeader) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        EditorHeaderButtons(openNewPdf, { download() }, busy)
+                    }
                 }
             }
         }
