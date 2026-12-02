@@ -1162,7 +1162,10 @@ private fun HeroSearch(state: AppState) {
         ) { Text("Search", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
     }
     Spacer(Modifier.height(9.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
         listOf("Start without sign-up", "Phone & computer", "100% Secure").forEach { label ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QrIcon(IconKind.Check, Color(0xFF34D399), size = 14.dp)
