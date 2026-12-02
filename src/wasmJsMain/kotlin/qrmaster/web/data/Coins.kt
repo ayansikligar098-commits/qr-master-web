@@ -214,7 +214,7 @@ object CoinSpinLogic {
     const val SEGMENT_DEG = 60.0
     const val SPECIAL_SEGMENT_DEG = 180.0
     const val DAILY_COIN_CAP = 20
-    const val CAP_MESSAGE = "You have earned today's 20 spin coins. More coins tomorrow!"
+    const val CAP_MESSAGE = "You have earned today's spin coins. More coins tomorrow!"
 
     fun segmentIndex(coins: Int): Int {
         val i = SEGMENTS.indexOf(coins)

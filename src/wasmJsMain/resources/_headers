@@ -31,3 +31,14 @@
 
 /faceapi/*
   Cache-Control: public, max-age=2592000
+
+# Load speed (2026-12-02): the lazy-loaded tool libraries (pdf signing,
+# zip) previously fell back to max-age=0, so every tool use paid a
+# revalidation round-trip. They are stable third-party builds that only
+# change on a deliberate library swap — cache them like the model files.
+# NOTE: qrmaster.js deliberately stays max-age=0 — its filename is not
+# versioned, and a stale cached copy would point at Wasm hashes that the
+# next deploy removes (white screen). Its revalidation is a cheap 304.
+# Source maps (*.map) are no longer shipped at all (see push_appdl.py).
+/libs/*
+  Cache-Control: public, max-age=2592000
