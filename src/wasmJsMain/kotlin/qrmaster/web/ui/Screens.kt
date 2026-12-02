@@ -3056,12 +3056,32 @@ fun PdfConverterScreen(state: AppState) {
     }
 }
 
-/* ---------------- 5) Spin & Earn (Android app wheel, real engine) ---------------- */
+/* ---------------- 5) Spin & Earn (COIN wheel — app v51 wala hi, real engine) ---------------- */
 
-// Hisso ke naam — index 6 (coin) aur index 7 (BLNT) ke chehre
-// label se NAHI bante: coin par drawGoldCoin + number, BLNT par
-// do-pankti "Better Luck / Next Time" banta hai (neeche dekho).
-val SpinSegmentLabels = listOf("₹1", "₹2", "₹5", "₹10", "₹15", "₹20", "Coins", "Better Luck Next Time")
+// Aam pahiye ke hisse aur rang — Android app ke CoinSpinLogic wale
+// hi (kram: 1, 5, 10, 2, 20, 15; gehre jewel rang, premium look).
+// Har hisse par sunehra sikka + sirf number banta hai — ₹ ka nishan
+// pahiye par KABHI nahi (spin ab sirf coins deta hai, 2026-12-02).
+val CoinWheelSegments: List<Int> = qrmaster.web.data.CoinSpinLogic.SEGMENTS
+val CoinWheelColors = listOf(
+    Color(0xFF1D4ED8), Color(0xFF047857), Color(0xFFBE123C),
+    Color(0xFF6D28D9), Color(0xFF0F766E), Color(0xFF3730A3)
+)
+
+// Special Spin pahiya (100/200) — gehri kansya + sunehra, aam
+// pahiye se alag aur premium (app ke SPECIAL_SEGMENT_COLORS wale hi).
+val SpecialWheelSegments: List<Int> = qrmaster.web.data.CoinSpinLogic.SPECIAL_SEGMENTS
+val SpecialWheelColors = listOf(Color(0xFF92400E), Color(0xFFB45309))
+
+/** Prize call pending reh gaya ho to usi spin ki tasdeek ki chaabi —
+ *  key dobara bhejne par Worker wahi inaam lautata hai (dobara
+ *  credit nahi), isliye naya spin kharch kiye bina "Collect" hota hai. */
+data class PendingSpinPrize(
+    val key: String,
+    val spinDate: String,
+    val usedToday: Int,
+    val giftUsed: Int
+)
 
 /**
  * Sona sikka — PROPER coin logo (Ayan 2026-11-28: "coin ka proper
@@ -3170,10 +3190,7 @@ fun CoinBadge(size: androidx.compose.ui.unit.Dp = 18.dp) {
         )
     }
 }
-val SpinSegmentColors = listOf(
-    Color(0xFF8B5CF6), Color(0xFF2563EB), Color(0xFF059669), Color(0xFF4F46E5),
-    Color(0xFFDB2777), Color(0xFF0D9488), Color(0xFF64748B), Color(0xFFF59E0B)
-)
+
 
 @Composable
 fun SpinScreen(state: AppState) {
@@ -3195,29 +3212,50 @@ fun SpinScreen(state: AppState) {
         if (state.user != null) reloadSnapshot()
     }
 
-    // ── Coin pravah (2026-11-28): BLNT ki jagah coin + Watch-Ads-&-Spin ──
+    // ── Coin pravah (2026-12-02): spin = SIRF coins (app v51 parity) ──
     var adToken by remember { mutableStateOf<String?>(null) }
     var adStepDone by remember { mutableStateOf(0) }
     var adSecondsLeft by remember { mutableStateOf(0) }
     var adBusy by remember { mutableStateOf(false) }
     var adCapReached by remember { mutableStateOf(false) }
     var resultCoinWin by remember { mutableStateOf(false) }
-    // Pahiye ke coin hisse ka chehra: null = idle (logo + "1–200");
-    // jis spin ka coin faisla animation se pehle aa gaya, uski
-    // asal rakam chehre par dikhti hai.
-    var coinFaceAmount by remember { mutableStateOf<Long?>(null) }
+    // Pahiya abhi Special mode me hai kya (100/200 wala kansya pahiya).
+    var wheelSpecial by remember { mutableStateOf(false) }
+    // Prize call ka jawab na aaya ho to usi spin ki pending tasdeek —
+    // key wahi, naya spin kharch nahi hota.
+    var pendingPrize by remember { mutableStateOf<PendingSpinPrize?>(null) }
+
+    // Pahiye ko diye hisse par ghumao (faisla pehle, animation baad
+    // me — app parity). segDeg: aam 60°, Special 180°.
+    suspend fun animateWheelTo(segIndex: Int, segDeg: Float) {
+        val current = rotation.value
+        val segCenter = segIndex * segDeg + segDeg / 2f
+        val targetMod = (360f - segCenter) % 360f
+        val currentMod = ((current % 360f) + 360f) % 360f
+        var delta = targetMod - currentMod
+        if (delta < 0) delta += 360f
+        val target = current + 360f * 5 + delta
+        rotation.animateTo(
+            target,
+            animationSpec = tween(
+                durationMillis = 7000,
+                easing = CubicBezierEasing(0.12f, 0.8f, 0.08f, 1f)
+            )
+        )
+    }
 
     // Ek asal spin — Spin button aur ad-unlock ke baad ka auto-spin,
-    // dono yahi chalate hain (niyam ek hi: result pehle commit, phir
-    // animation; app parity).
-    fun startSpin(adEarned: Boolean = false) {
+    // dono yahi chalate hain. Inaam hamesha Worker tay karke credit
+    // karta hai; pahiya usi credit hue hisse par rukta hai.
+    fun startSpin() {
         if (spinning) return
         spinning = true
         resultText = null
         resultCoinWin = false
-        coinFaceAmount = null
+        pendingPrize = null
+        wheelSpecial = false
         scope.launch {
-            when (val r = EarnApi.spin(adEarned)) {
+            when (val r = EarnApi.spin()) {
                 is EarnApi.SpinOutcome.Ok -> {
                     val coinCfg0 = snapshot?.cfg?.coins ?: CoinWebConfig()
                     // Pehla spin poora — welcome coins ka daava Worker
@@ -3233,67 +3271,78 @@ fun SpinScreen(state: AppState) {
                             }
                         }
                     }
-                    // Coin faisla animation se PEHLE: spin ka natija
-                    // server par commit ho chuka hai, isliye BLNT
-                    // wale spin ka coin faisla bhi abhi mil sakta
-                    // hai — pahiye ka coin hissa animation ke dauraan
-                    // asal rakam dikhayega (chehra = coinFaceAmount).
-                    var coinWinAmount = 0L
-                    if (r.prizePaise <= 0L && coinCfg0.enabled) {
-                        coinWinAmount = if (adEarned) {
-                            // Ad spin ka BLNT faisla server karta hai:
-                            // kabhi asal BLNT, kabhi coin (lagatar BLNT
-                            // kabhi nahi, roz BLNT hadd 3 — Worker me).
-                            // Purana JACKPOT natija (blntJackpot) bhi
-                            // yahi aata hai — uska bhi yahi faisla.
-                            val ar = CoinsApi.adSpinResult(r.todayStr, r.verifyUsedToday, r.verifyGiftUsed)
-                            if (ar.ok && ar.str("outcome") == "coins") ar.lng("grantedCoins") else 0L
-                        } else if (r.blntJackpot) {
-                            // Asal BLNT (purana JACKPOT khana): coin
-                            // NAHI — coinprize bulaya hi nahi jata,
-                            // pahiya BLNT hisse par rukega.
-                            0L
-                        } else {
-                            // Free spin ka BLNT = coin inaam, SIRF
-                            // server se. Fail (cap/verify) ho to
-                            // purana sandesh hi.
-                            val cp = CoinsApi.spinCoinPrize(r.todayStr, r.verifyUsedToday, r.verifyGiftUsed)
-                            if (cp.ok) cp.lng("grantedCoins") else 0L
-                        }
-                        if (coinWinAmount > 0) coinFaceAmount = coinWinAmount
-                    }
-                    // Ad spin par purana-JACKPOT natija coin me badle
-                    // to pahiya coin hisse par rukega (chehre par
-                    // rakam ke saath); BLNT rahe to BLNT hisse par.
-                    val segId = if (r.blntJackpot && coinWinAmount > 0) "0" else r.segment
-                    val segIndex = qrmaster.web.data.SegmentPicker.indexOf(segId)
-                    val current = rotation.value
-                    val segCenter = segIndex * 45f + 22.5f
-                    val targetMod = (360f - segCenter) % 360f
-                    val currentMod = ((current % 360f) + 360f) % 360f
-                    var delta = targetMod - currentMod
-                    if (delta < 0) delta += 360f
-                    val target = current + 360f * 5 + delta
-                    rotation.animateTo(
-                        target,
-                        animationSpec = tween(
-                            durationMillis = 7000,
-                            easing = CubicBezierEasing(0.12f, 0.8f, 0.08f, 1f)
+                    val prize = r.prizeCoins
+                    if (prize != null) {
+                        animateWheelTo(r.segmentIndex, 60f)
+                        resultCoinWin = true
+                        resultText = "You won $prize Coins!"
+                    } else {
+                        // Spin record ho gaya, prize ka jawab nahi
+                        // aaya — pahiya NAHI ghumega (natija pata hi
+                        // nahi); user "Collect Coins" se usi spin ke
+                        // coins confirm karega.
+                        pendingPrize = PendingSpinPrize(
+                            r.pendingKey ?: "", r.todayStr, r.verifyUsedToday, r.verifyGiftUsed
                         )
-                    )
-                    resultText = when {
-                        coinWinAmount > 0 -> {
-                            resultCoinWin = true
-                            "You won $coinWinAmount Coins!"
-                        }
-                        r.prizePaise <= 0L -> "Better Luck Next Time!"
-                        else -> "🎉 You won ₹${qrmaster.web.data.rupeesStr(r.prizePaise)}"
+                        resultText = "Your spin is saved — tap Collect Coins to see your prize."
                     }
                     reloadSnapshot()
                     state.refreshProfile()
                     state.refreshCoinBalance()
                 }
                 is EarnApi.SpinOutcome.Rejected -> {
+                    resultText = null
+                    state.toast(r.message)
+                    reloadSnapshot()
+                }
+            }
+            spinning = false
+        }
+    }
+
+    // Pending prize ki tasdeek — wahi key, koi naya spin kharch nahi.
+    fun collectPendingPrize() {
+        val p = pendingPrize ?: return
+        if (spinning) return
+        spinning = true
+        scope.launch {
+            val r = EarnApi.confirmSpinPrize(p.key, p.spinDate, p.usedToday, p.giftUsed)
+            if (r.ok) {
+                pendingPrize = null
+                wheelSpecial = false
+                animateWheelTo(r.segmentIndex, 60f)
+                resultCoinWin = true
+                resultText = "You won ${r.prizeCoins} Coins!"
+                reloadSnapshot()
+                state.refreshProfile()
+                state.refreshCoinBalance()
+            } else {
+                state.toast("Could not confirm yet — please try again in a moment.")
+            }
+            spinning = false
+        }
+    }
+
+    // Special Spin — referral se mila hua; kansya pahiya (100/200),
+    // roz ki 20-coin seema se bahar. Faisla Worker ka special mode.
+    fun startSpecialSpin() {
+        if (spinning) return
+        spinning = true
+        resultText = null
+        resultCoinWin = false
+        pendingPrize = null
+        scope.launch {
+            when (val r = EarnApi.specialSpin()) {
+                is EarnApi.SpecialSpinOutcome.Ok -> {
+                    wheelSpecial = true
+                    animateWheelTo(r.segmentIndex, 180f)
+                    resultCoinWin = true
+                    resultText = "Special Spin — you won ${r.prizeCoins} Coins!"
+                    reloadSnapshot()
+                    state.refreshProfile()
+                    state.refreshCoinBalance()
+                }
+                is EarnApi.SpecialSpinOutcome.Rejected -> {
                     resultText = null
                     state.toast(r.message)
                     reloadSnapshot()
@@ -3325,7 +3374,7 @@ fun SpinScreen(state: AppState) {
                     if (usedTodayCount >= coinCfg0.webSpinAdDailyCap) adCapReached = true
                     state.toast("Ad spin unlocked — spinning now!")
                     reloadSnapshot()
-                    startSpin(adEarned = true)
+                    startSpin()
                 }
                 r.ok -> {
                     adStepDone = 1
@@ -3390,7 +3439,7 @@ fun SpinScreen(state: AppState) {
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("Spin & Earn", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = NavyText)
-                    Text("Spin the wheel and win exciting rewards!", fontSize = 12.5.sp, color = MutedText)
+                    Text("Spin the wheel and win coins on every spin!", fontSize = 12.5.sp, color = MutedText)
                 }
             }
         }
@@ -3404,99 +3453,59 @@ fun SpinScreen(state: AppState) {
                                 val cx = size.width / 2f
                                 val cy = size.height / 2f
                                 val radius = size.minDimension / 2f - 6f
-                                drawCircle(Color(0xFFF59E0B), radius = radius + 3f, center = Offset(cx, cy))
+                                // Kaunsa pahiya: aam (6 hisse, jewel rang)
+                                // ya Special (2 hisse, kansya/sunehra).
+                                val wSegments = if (wheelSpecial) SpecialWheelSegments else CoinWheelSegments
+                                val wColors = if (wheelSpecial) SpecialWheelColors else CoinWheelColors
+                                val segDeg = 360f / wSegments.size
+                                // Dhaatu-sunehra kinara (rim): gehri
+                                // kansya rekha + chamakti sunehri patti.
+                                drawCircle(Color(0xFF8A6D1F), radius = radius + 5f, center = Offset(cx, cy))
+                                drawCircle(Color(0xFFD4AF37), radius = radius + 3f, center = Offset(cx, cy))
                                 drawCircle(Color(0xFFFFF7E0), radius = radius, center = Offset(cx, cy))
-                                for (i in 0 until 8) {
+                                for (i in wSegments.indices) {
                                     drawArc(
-                                        color = SpinSegmentColors[i],
-                                        startAngle = -90f + i * 45f + rotation.value,
-                                        sweepAngle = 45f,
+                                        color = wColors[i],
+                                        startAngle = -90f + i * segDeg + rotation.value,
+                                        sweepAngle = segDeg,
                                         useCenter = true,
                                         topLeft = Offset(cx - radius + 4f, cy - radius + 4f),
                                         size = Size((radius - 4f) * 2, (radius - 4f) * 2)
                                     )
                                 }
-                                for (i in 0 until 8) {
+                                for (i in wSegments.indices) {
                                     withTransform({
-                                        rotate(i * 45f + 22.5f + rotation.value, Offset(cx, cy))
+                                        rotate(i * segDeg + segDeg / 2f + rotation.value, Offset(cx, cy))
                                     }) {
-                                        if (i == 7) {
-                                            // BLNT hissa (purana JACKPOT,
-                                            // Ayan 2026-11-28): "Better Luck
-                                            // Next Time" DO panktio me —
-                                            // "Better Luck" upar, "Next
-                                            // Time" neeche — taaki ghate
-                                            // (wedge) me saaf padha jaye.
-                                            // Dono panktiyaan ghumti hui
-                                            // frame ke andar hi banti
-                                            // hain, baaki label ki tarah.
-                                            val blntStyle = TextStyle(
+                                        // Har hisse ka chehra: PROPER
+                                        // sunehra sikka (tara wala) +
+                                        // uske neeche sirf NUMBER.
+                                        // ₹ ka nishan pahiye par kabhi
+                                        // nahi — spin sirf coins deta hai.
+                                        drawGoldCoin(
+                                            Offset(cx, cy - radius * 0.815f),
+                                            radius * if (wheelSpecial) 0.13f else 0.108f
+                                        )
+                                        val label = wSegments[i].toString()
+                                        val layout = textMeasurer.measure(
+                                            label,
+                                            style = TextStyle(
                                                 color = Color.White,
-                                                fontSize = 12.sp,
+                                                fontSize = if (wheelSpecial) 21.sp else 16.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                            val blntL1 = textMeasurer.measure("Better Luck", blntStyle)
-                                            val blntL2 = textMeasurer.measure("Next Time", blntStyle)
-                                            drawText(
-                                                blntL1,
-                                                topLeft = Offset(
-                                                    cx - blntL1.size.width / 2f,
-                                                    cy - radius * 0.905f
-                                                )
+                                        )
+                                        drawText(
+                                            layout,
+                                            topLeft = Offset(
+                                                cx - layout.size.width / 2f,
+                                                cy - radius * 0.665f
                                             )
-                                            drawText(
-                                                blntL2,
-                                                topLeft = Offset(
-                                                    cx - blntL2.size.width / 2f,
-                                                    cy - radius * 0.745f
-                                                )
-                                            )
-                                        } else if (i == 6) {
-                                            // Coin hissa: PROPER sunehra
-                                            // sikka + uske neeche NUMBER —
-                                            // ₹ hisso ki tarah (nishan +
-                                            // rakam), akela "Coins" shabd
-                                            // kabhi nahi. Idle me dayra
-                                            // "1–200"; jis spin ka faisla
-                                            // coin aaya, usi ki animation
-                                            // me chehre par asal rakam.
-                                            val faceText = coinFaceAmount?.toString() ?: "1–200"
-                                            val faceLayout = textMeasurer.measure(
-                                                faceText,
-                                                style = TextStyle(
-                                                    color = Color.White,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            )
-                                            drawGoldCoin(
-                                                Offset(cx, cy - radius * 0.815f),
-                                                radius * 0.108f
-                                            )
-                                            drawText(
-                                                faceLayout,
-                                                topLeft = Offset(
-                                                    cx - faceLayout.size.width / 2f,
-                                                    cy - radius * 0.665f
-                                                )
-                                            )
-                                        } else {
-                                            val label = SpinSegmentLabels[i]
-                                            val layout = textMeasurer.measure(
-                                                label,
-                                                style = TextStyle(
-                                                    color = Color.White,
-                                                    fontSize = if (label.length > 3) 12.5.sp else 16.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            )
-                                            drawText(
-                                                layout,
-                                                topLeft = Offset(cx - layout.size.width / 2f, cy - radius * 0.80f)
-                                            )
-                                        }
+                                        )
                                     }
                                 }
+                                // Kendr: sunehri ring + gehra hub.
+                                drawCircle(Color(0xFFD4AF37), radius = 37f, center = Offset(cx, cy))
                                 drawCircle(PurplePrimary, radius = 34f, center = Offset(cx, cy))
                                 drawCircle(Color.White, radius = 34f, center = Offset(cx, cy), style = Stroke(width = 3f))
                             }
@@ -3518,6 +3527,19 @@ fun SpinScreen(state: AppState) {
                                     Spacer(Modifier.width(9.dp))
                                 }
                                 Text(resultText!!, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
+                            }
+                        }
+                        if (pendingPrize != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = { collectPendingPrize() },
+                                enabled = !spinning,
+                                shape = RoundedCornerShape(11.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                if (spinning) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                                else Text("Collect Coins", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
                             }
                         }
                     }
@@ -3547,6 +3569,11 @@ fun SpinScreen(state: AppState) {
                                     "Daily spins: ${snap.dailyLeft} of $dailyTotal" +
                                         (if (snap.giftSpins > 0) "  •  Gift spins: ${snap.giftSpins}" else "") +
                                         (if (snap.user.checkinStreak > 0) "  •  Streak: ${snap.user.checkinStreak} day(s)" else ""),
+                                    fontSize = 12.sp, color = MutedText,
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                                )
+                                Text(
+                                    "Daily limit: ${qrmaster.web.data.CoinSpinLogic.DAILY_COIN_CAP} coins · Today: ${snap.spinCoinsToday}/${qrmaster.web.data.CoinSpinLogic.DAILY_COIN_CAP}",
                                     fontSize = 12.sp, color = MutedText,
                                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
                                 )
@@ -3633,6 +3660,24 @@ fun SpinScreen(state: AppState) {
                                     coinCfg.webSpinAdEnabled &&
                                     coinCfg.adSpinSmartlinkUrl.isNotBlank()
                                 when {
+                                    qrmaster.web.data.CoinSpinLogic.capReached(snap?.spinCoinsToday ?: 0) -> {
+                                        // Roz ki 20-coin seema poori — spin
+                                        // kharch NAHI hota, pahiya bhi
+                                        // NAHI ghumta (app parity).
+                                        Button(
+                                            onClick = {},
+                                            enabled = false,
+                                            shape = RoundedCornerShape(11.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        ) {
+                                            Text("Today's Coin Limit Reached", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                        }
+                                        Text(
+                                            "You have earned today's 20 spin coins. More coins tomorrow!",
+                                            fontSize = 12.sp, color = MutedText
+                                        )
+                                    }
                                     adToken != null -> {
                                         // Ad pravah chal raha hai.
                                         if (adSecondsLeft > 0) {
@@ -3746,9 +3791,45 @@ fun SpinScreen(state: AppState) {
                                             else Text("Spin Now", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                         }
                                         Text(
-                                            "No spins left today. Come back tomorrow — or go Premium for 10 spins a day.",
+                                            "No spins left today. Come back tomorrow — or go Premium for 5 spins a day.",
                                             fontSize = 12.sp, color = MutedText
                                         )
+                                    }
+                                }
+                            }
+                        }
+                        if ((snap?.user?.specialSpins ?: 0) > 0) {
+                            // Special Spin card — referral se mila hua
+                            // santulan (app ke saath EK hi khaata:
+                            // users.specialSpins, Worker hi ghata kar
+                            // inaam deta hai). Roz ki seema se bahar.
+                            WhiteCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CoinBadge(30.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Special Spin", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                                            Text(
+                                                "Win 100 or 200 coins — outside the daily 20-coin limit.",
+                                                fontSize = 12.sp, color = MutedText
+                                            )
+                                        }
+                                        Text(
+                                            "${snap?.user?.specialSpins} left",
+                                            fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFB45309)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(11.dp))
+                                    Button(
+                                        onClick = { startSpecialSpin() },
+                                        enabled = !spinning,
+                                        shape = RoundedCornerShape(11.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
+                                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                                    ) {
+                                        if (spinning) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                                        else Text("Use Special Spin", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
                                     }
                                 }
                             }
@@ -3799,7 +3880,7 @@ fun SpinScreen(state: AppState) {
                             // ho to wahi; warna bana-hua default.
                             (snapshot?.cfg?.spinPageNoteText ?: state.featureCfg?.spinPageNoteText)
                                 ?.takeIf { it.isNotBlank() }
-                                ?: "Every spin is decided and credited by the same rules as the Android app — the result is saved first, then the wheel lands on it. Winnings go straight to your wallet.",
+                                ?: "Every spin is decided and credited by the same rules as the Android app — the result is saved first, then the wheel lands on it. Winnings go straight to your coin balance.",
                             fontSize = 11.5.sp, color = MutedText
                         )
                     }

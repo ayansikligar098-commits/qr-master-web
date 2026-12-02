@@ -368,7 +368,7 @@ private val TICKET_ATTACH_SPEC = FileSpec(
 private val SUPPORT_FAQS: List<Pair<String, String>> = listOf(
     "How do I get Premium?" to "Open Premium, choose a plan and pay online — Premium activates instantly after a successful payment. You can also redeem a coupon code shared by the admin.",
     "When can I withdraw my Spin & Earn money?" to "Withdrawals start at ₹20 and go up to ₹1,500 per request. The money is sent to your UPI ID after the admin approves the request.",
-    "Why are my spins locked today?" to "Spins unlock after your daily check-in. Free members get 3 spins a day and Premium members get 10.",
+    "Why are my spins locked today?" to "Spins unlock after your daily check-in. Free members get 3 spins a day and Premium members get 5. Every spin wins coins — up to 20 coins a day from spins.",
     "How does the referral program work?" to "Share your referral link or code. A new user who joins with it gets 3 days of Premium free, and you get 6 days of Premium.",
     "What are credits used for?" to "Credits unlock extras like the HD passport-photo sheet (10 credits per sheet). Buy credit packs from the Wallet, or get free credits with Premium plans.",
     "How long does support take to reply?" to "We usually reply within 24–48 hours. Replies appear right here in My Tickets, below the form."

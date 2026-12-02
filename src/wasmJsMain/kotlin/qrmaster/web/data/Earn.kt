@@ -344,7 +344,9 @@ fun webDeviceHash(): String {
 object SpinLogic {
     data class Config(
         val dailyFree: Int = 3,
-        val dailyPremium: Int = 10,
+        // Premium 5 / Normal 3 (Ayan ka naya niyam 2026-12-02 — purana
+        // Premium 10 supersede; live settings me bhi 5 hi hai).
+        val dailyPremium: Int = 5,
         val minWithdrawPaise: Long = 2000L,
         val prize1: Long = 100L,
         val prize2: Long = 200L,
@@ -385,7 +387,7 @@ object SpinLogic {
                 }
                 return Config(
                     dailyFree = intOf("spinDailyFree", 3, 0, 50),
-                    dailyPremium = intOf("spinDailyPremium", 10, 0, 50),
+                    dailyPremium = intOf("spinDailyPremium", 5, 0, 50),
                     minWithdrawPaise = longOf("spinMinWithdrawPaise", 2000L, 100, 1000000),
                     prize1 = longOf("spinPrize1", 100L, 0, 100000),
                     prize2 = longOf("spinPrize2", 200L, 0, 100000),
@@ -415,10 +417,6 @@ object SpinLogic {
         }
     }
 
-    const val PRIZE5 = 500L; const val PRIZE10 = 1000L; const val PRIZE15 = 1500L; const val PRIZE20 = 2000L
-    const val BAND_A = 0; const val BAND_B = 1; const val BAND_C = 2; const val BAND_D = 3
-    const val BAND_E = 4; const val BAND_F = 5; const val BAND_G = 6
-
     fun isEarnBanned(earnBanDate: String?, todayIst: String?): Boolean =
         earnBanDate != null && todayIst != null && earnBanDate == todayIst
 
@@ -443,95 +441,6 @@ object SpinLogic {
         return minOf(maxOf(0, spinDebt), room)
     }
 
-    fun bandFor(balancePaise: Long): Int = when {
-        balancePaise < 500 -> BAND_A
-        balancePaise < 800 -> BAND_B
-        balancePaise < 900 -> BAND_C
-        balancePaise < 1000 -> BAND_D
-        balancePaise < 1500 -> BAND_E
-        balancePaise < 1900 -> BAND_F
-        else -> BAND_G
-    }
-
-    private fun pct100(pct: Int): Int = pct * 100
-    private fun pct100(pct: Double): Int = (pct * 100.0 + 0.5).toInt() // roundToInt for positive values
-
-    fun decidePrize(cfg: Config, balancePaise: Long, firstSpin: Boolean, rollIn: Int, blntRollIn: Int = -1): Long {
-        if (balancePaise >= cfg.minWithdrawPaise) return 0
-        var roll = rollIn
-        if (roll < 0) roll = 0
-        if (roll > 9999) roll = 9999
-        val band = bandFor(balancePaise)
-        var win = 0L
-        var directBig = false
-        if (band == BAND_D) {
-            val tJ = pct100(cfg.jackpotPct)
-            val t10 = tJ + pct100(cfg.win10Pct)
-            val t15 = t10 + pct100(cfg.win15Pct)
-            val t20 = t15 + pct100(cfg.win20Pct)
-            when {
-                roll < tJ -> win = cfg.prize1
-                roll < t10 -> { win = PRIZE10; directBig = true }
-                roll < t15 -> { win = PRIZE15; directBig = true }
-                roll < t20 -> { win = PRIZE20; directBig = true }
-            }
-        } else if (band == BAND_G) {
-            // v48 Band G (₹19–<₹20): only the JACKPOT ₹1 slot (gJackpotPct,
-            // default 1%) — no direct big wins, so a spin can never take
-            // the balance past the ₹20 ceiling (app parity).
-            if (roll < pct100(cfg.gJackpotPct)) win = cfg.prize1
-        } else {
-            val p2: Int; val p1: Int; val p5: Double
-            when (band) {
-                BAND_A -> { p2 = cfg.a2; p1 = cfg.a1; p5 = cfg.a5Pct }
-                BAND_B -> { p2 = cfg.b2; p1 = cfg.b1; p5 = 0.0 }
-                BAND_E -> { p2 = cfg.e2; p1 = cfg.e1; p5 = 0.0 }
-                BAND_F -> { p2 = cfg.f2; p1 = cfg.f1; p5 = 0.0 }
-                else -> { p2 = cfg.c2; p1 = cfg.c1; p5 = 0.0 }
-            }
-            val t2 = pct100(p2)
-            val t1 = t2 + pct100(p1)
-            val t5 = t1 + pct100(p5)
-            when {
-                roll < t2 -> win = cfg.prize2
-                roll < t1 -> win = cfg.prize1
-                roll < t5 -> win = PRIZE5
-            }
-        }
-        if (firstSpin) {
-            if (win == 0L) win = cfg.prize1
-            else if (win == PRIZE5) win = cfg.prize2
-        }
-        if (!directBig) {
-            val room = cfg.minWithdrawPaise - balancePaise
-            if (win > room) win = room
-        }
-        if (win < 0) win = 0
-        // SIRF WEBSITE (Ayan ka order 2026-11-28, "BLNT jyada mat
-        // dena"): BLNT (win 0) ka blntCutPct hissa sabse chhote ₹
-        // inaam (prize1) me badal jata hai — jackpot/bade inaam ki
-        // dar bilkul nahi badhti. Band D (jackpot window) aur Band G
-        // (₹20 ceiling guard) BAHAR hain: wahan ₹1 hi JACKPOT hota
-        // hai, nakli jackpot nahi banana. Android app par ye nahi.
-        if (win == 0L && blntRollIn >= 0 && band != BAND_D && band != BAND_G && cfg.prize1 > 0) {
-            var broll = blntRollIn
-            if (broll > 9999) broll = 9999
-            if (broll < cfg.blntCutPct * 100) {
-                val room = cfg.minWithdrawPaise - balancePaise
-                if (room > 0) win = minOf(cfg.prize1, room)
-            }
-        }
-        return win
-    }
-
-    fun isJackpot(cfg: Config, balancePaise: Long, prizePaise: Long): Boolean =
-        prizePaise > 0 && prizePaise <= cfg.prize1 &&
-            (bandFor(balancePaise) == BAND_D || bandFor(balancePaise) == BAND_G)
-
-    fun isDirectBig(balancePaise: Long, prizePaise: Long): Boolean =
-        bandFor(balancePaise) == BAND_D &&
-            (prizePaise == PRIZE10 || prizePaise == PRIZE15 || prizePaise == PRIZE20)
-
     fun usedForToday(spinDate: String?, usedToday: Int, todayIst: String?): Int =
         if (spinDate != null && todayIst != null && spinDate == todayIst) usedToday else 0
 
@@ -543,29 +452,8 @@ object SpinLogic {
         return maxOf(0, left)
     }
 
-    fun segmentFor(cfg: Config, balanceBeforePaise: Long, prizePaise: Long): String {
-        if (prizePaise <= 0) return "0"
-        // SIRF WEBSITE (Ayan 2026-11-28): pahiye par JACKPOT hissa
-        // khatm — uski jagah asal "Better Luck Next Time" (id "B").
-        // Engine ka jackpot natija spin() me 0 ho jata hai; yahan
-        // "B" sirf us durlabh pehle-spin mamle ke liye hai jahan
-        // raksha ke kaaran ₹1 banta rehta hai (neeche spin() dekho).
-        if (isJackpot(cfg, balanceBeforePaise, prizePaise)) return "B"
-        if (prizePaise == PRIZE10) return "10"
-        if (prizePaise == PRIZE15) return "15"
-        if (prizePaise == PRIZE20) return "20"
-        if (prizePaise == PRIZE5) return "5"
-        if (prizePaise == cfg.prize2) return "2"
-        return "1"
-    }
 }
 
-object SegmentPicker {
-    val SEGMENTS: List<String> = listOf("1", "2", "5", "10", "15", "20", "0", "B")
-    fun pickSegment(cfg: SpinLogic.Config, balanceBeforePaise: Long, prizePaise: Long): String =
-        SpinLogic.segmentFor(cfg, balanceBeforePaise, prizePaise)
-    fun indexOf(segmentId: String): Int = SEGMENTS.indexOf(segmentId).let { if (it < 0) 6 else it }
-}
 
 object CheckinLogic {
     fun isCheckedIn(checkinDate: String?, todayIst: String?): Boolean =
@@ -702,6 +590,9 @@ data class EarnUser(
     val walletFreezeReason: String = "",
     val giftSpins: Int = 0,
     val giftSpinsUsed: Int = 0,
+    // Special Spin khaata (referral par Worker deta hai; sirf Worker
+    // badalta hai — client sirf padhta/dikhaata hai).
+    val specialSpins: Int = 0,
     val plan: String = "",
     val referCode: String = "",
     val referralRedeemed: Boolean = false,
@@ -739,6 +630,7 @@ data class EarnUser(
             walletFreezeReason = f.eStr("walletFreezeReason"),
             giftSpins = f.eLong("giftSpins").toInt(),
             giftSpinsUsed = f.eLong("giftSpinsUsed").toInt(),
+            specialSpins = f.eLong("specialSpins").toInt(),
             plan = f.eStr("plan"),
             referCode = f.eStr("referCode"),
             referralRedeemed = f.eBool("referralRedeemed"),
@@ -1039,7 +931,11 @@ data class EarnSnapshot(
     val giftSpins: Int,
     val spinsLeft: Int,
     val checkedIn: Boolean,
-    val earnBanned: Boolean
+    val earnBanned: Boolean,
+    // Aaj aam spin (app + web, source "app_spin") se kamaye kul coins —
+    // roz ki 20-coin seema ki ginati (Worker ki coinMeta ginati ka
+    // client-side aaina; asal taala Worker hi hai).
+    val spinCoinsToday: Int = 0
 )
 
 private fun snapshotOf(cfg: WebConfig, user: EarnUser, email: String): EarnSnapshot {
@@ -1100,7 +996,12 @@ object EarnApi {
         }
         val email = FirebaseApi.currentEmail() ?: user.email
         user = reconcileDebt(user, cfg, email, token)
-        return snapshotOf(cfg, user, email)
+        val snap = snapshotOf(cfg, user, email)
+        // Aaj ke spin coins (20-ki seema ki ginati) — best effort:
+        // history na mile to 0; asal seema Worker par hai, ye sirf
+        // dikhane + pehle-se-rokne ke liye hai (app wala hi pattern).
+        val todayCoins = try { loadSpinCoinsToday(snap.today) } catch (e: Exception) { 0 }
+        return snap.copy(spinCoinsToday = todayCoins)
     }
 
     suspend fun freshUser(token: String): EarnUser? {
@@ -1137,43 +1038,49 @@ object EarnApi {
         else CheckInOutcome.Rejected(err)
     }
 
-    // ── Spin (app EarnApi.spin; consumption order daily -> gift on web) ────
+    // ── Spin (COIN system — Ayan ka naya niyam 2026-12-02, app v51 parity) ──
+    // Website ka spin ab ₹ NAHI, sirf COINS deta hai (₹ sirf Tasks aur
+    // Bonus se — woh pravah alag hain aur vaise ke vaise hain).
+    // Pravah app wala hi hai:
+    //   1) Client SIRF spin counters commit karta hai (spinDate /
+    //      spinUsedToday ya giftSpinsUsed + spinFirstDone) — wallet,
+    //      fund aur spinWins ko haath NAHI lagta.
+    //   2) Inaam ka faisla + credit Payment Worker karta hai
+    //      (POST /v1/spin/appcoinprize — app wala hi route): chhoti
+    //      seedhi [1,2,5,10,15,20] se, roz ki 20-coin seema ke andar
+    //      fit hone wale hisson me se hi draw (katauti/truncate
+    //      KABHI nahi — pahiya jo dikhata hai wahi poora milta hai).
+    //   3) Seema bhar gayi ho to spin KHARCH HI NAHI hota: pehle
+    //      history se ginati (ye method) + Worker ka 429 dohra taala.
     sealed interface SpinOutcome {
         data class Ok(
-            val prizePaise: Long,
-            val segment: String,
-            // Engine ka JACKPOT natija web par asal BLNT me badla
-            // gaya hai kya (Ayan 2026-11-28) — true ho to prizePaise
-            // hamesha 0 aur segment "B"; coin inaam is par NAHI
-            // banta (free spin me coinprize bulaya hi nahi jata,
-            // ad spin me faisla adspin-result karta hai).
-            val blntJackpot: Boolean,
-            val directBig: Boolean,
-            val walletAfterPaise: Long,
+            // Worker se credit hue coins; null = counters commit ho
+            // gaye par prize call ka jawab nahi aaya — UI pendingKey
+            // se BINA naya spin kharch kiye dobara confirm kar sakti
+            // hai (idempotency key wahi hai, dobara credit nahi hota).
+            val prizeCoins: Long?,
+            val segmentIndex: Int,
+            val todayCoinsAfter: Int,
             val dailyLeftAfter: Int,
             val giftLeftAfter: Int,
-            // Coin pravah ke liye (Worker saboot): ye spin pehla tha
-            // kya, aur commit ke BAAD ke spin counters.
-            val wasFirstSpin: Boolean = false,
-            val todayStr: String = "",
-            val verifyUsedToday: Int = 0,
-            val verifyGiftUsed: Int = 0
+            val wasFirstSpin: Boolean,
+            val pendingKey: String?,
+            val todayStr: String,
+            val verifyUsedToday: Int,
+            val verifyGiftUsed: Int
         ) : SpinOutcome
         data class Rejected(val code: String, val message: String) : SpinOutcome
     }
 
-    /**
-     * Ek spin. [adEarned] = ye spin Watch-Ads-&-Spin se khula hai —
-     * tab website-wala BLNT->₹1 badlav NAHI lagta (ad spin ka BLNT
-     * faisla server /v1/spin/adspin-result karta hai: asal BLNT ya
-     * coin). Free spins par badlav hamesha lagta hai.
-     */
-    suspend fun spin(adEarned: Boolean = false): SpinOutcome {
+    suspend fun spin(): SpinOutcome {
         val token = FirebaseApi.validToken()
             ?: return SpinOutcome.Rejected("NETWORK", "Please sign in again.")
         val uid = FirebaseApi.uid ?: return SpinOutcome.Rejected("NETWORK", "Please sign in again.")
         val cfg = loadWebConfig(token)
+        // Admin ka jaan-bujh kar lagaya earn pause — coin spin par bhi
+        // waisa hi lagu (nakli "chal raha hai" kabhi nahi dikhega).
         if (cfg.earnPaused) return SpinOutcome.Rejected("PAUSED", PAUSED_MSG)
+        if (!cfg.coins.enabled) return SpinOutcome.Rejected("COINS_OFF", "Coin rewards are turned off right now.")
         var user = freshUser(token) ?: return SpinOutcome.Rejected("NETWORK", PAUSED_MSG)
         val email = FirebaseApi.currentEmail() ?: user.email
         user = reconcileDebt(user, cfg, email, token)
@@ -1185,9 +1092,14 @@ object EarnApi {
             return SpinOutcome.Rejected("BAN", BAN_MSG)
         if (!CheckinLogic.canSpin(user.checkinDate, today))
             return SpinOutcome.Rejected("CHECKIN", CHECKIN_MSG)
-        if (user.walletPaise >= c.minWithdrawPaise)
-            return SpinOutcome.Rejected("WITHDRAW_READY",
-                "Your wallet reached ₹${rupeesStr(c.minWithdrawPaise)}. Withdraw it first!")
+
+        // Roz ki 20-coin seema ka pehla taala: seema bhar chuki ho to
+        // spin khulta hi nahi (kharch bhi nahi hota) — app wala hi
+        // pattern (history se ginati; Worker ki ginati asal hai).
+        val todayCoins = try { loadSpinCoinsToday(today) } catch (e: Exception) { -1 }
+        if (todayCoins >= CoinSpinLogic.DAILY_COIN_CAP) {
+            return SpinOutcome.Rejected("COIN_CAP", CoinSpinLogic.CAP_MESSAGE)
+        }
 
         val premium = EarnUser.isPremium(email, user.premiumFlag, user.premiumUntilMs, nowMillis())
         val baseUsed = SpinLogic.usedForToday(user.spinDate, user.spinUsedToday, today)
@@ -1196,33 +1108,13 @@ object EarnApi {
         val useGift = dailyLeft <= 0
         if (useGift && giftLeft <= 0) return SpinOutcome.Rejected("NO_SPINS", "No spins left today")
 
-        val rawPrize = SpinLogic.decidePrize(
-            c, user.walletPaise, !user.spinFirstDone, Random.nextInt(10000),
-            if (adEarned) -1 else Random.nextInt(10000)
-        )
-        // SIRF WEBSITE (Ayan ka order 2026-11-28): JACKPOT khatm —
-        // engine ka jackpot natija (Band D me jackpotPct, Band G me
-        // gJackpotPct se aaya prize1) web par asal "Better Luck Next
-        // Time" hai: commit se PEHLE 0, isliye na wallet badhta hai,
-        // na fund se ₹ nikalta hai, na spinWin banta hai — aur UI is
-        // spin par coinprize NAHI bulati (ad spin par faisla
-        // adspin-result ka rehta hai). Pehle spin ki "kabhi khaali
-        // nahi" raksha ke liye pehla spin is badlav se bahar hai
-        // (us durlabh mamle me ₹1 banta rehta hai). Android app ke
-        // engine me ye badlav NAHI hai — ye sirf is web spin()
-        // pravah ki parat hai; band/settings ke moolya vaise hi.
-        val blntJackpot = user.spinFirstDone &&
-            SpinLogic.isJackpot(c, user.walletPaise, rawPrize)
-        val prize = if (blntJackpot) 0L else rawPrize
-        val walletAfter = user.walletPaise + prize
-
+        // SIRF counters commit hote hain — wallet/fund/spinWins is
+        // pravah se poori tarah bahar (purana ₹ engine hata diya).
         val fields = HashMap<String, JsonObject>()
-        fields["walletBalancePaise"] = fsInt(walletAfter)
         fields["spinFirstDone"] = fsBool(true)
-        val mask = arrayListOf("walletBalancePaise", "spinFirstDone")
+        val mask = arrayListOf("spinFirstDone")
         var postDate = user.spinDate
         var postUsed = user.spinUsedToday
-        var postNotif = user.notifSpinsUsed
         var postGift = user.giftSpinsUsed
         if (!useGift) {
             postDate = today; postUsed = baseUsed + 1
@@ -1234,40 +1126,116 @@ object EarnApi {
             fields["giftSpinsUsed"] = fsInt(postGift.toLong())
             mask.add("giftSpinsUsed")
         }
-        val writes = arrayListOf(updateWriteJson("users/$uid", fields, mask, true))
-
-        if (prize > 0) {
-            val fund = checkFund(prize, token)
-                ?: return SpinOutcome.Rejected("PAUSED", PAUSED_MSG)
-            writes.addAll(fundWrites(prize, "spin", uid, null, null, fund))
-            val winId = if (!useGift) TaskLogic.spinWinId(uid, postDate, postUsed, postNotif)
-                        else TaskLogic.spinWinIdGift(uid, postDate, postUsed, postNotif, postGift)
-            val winFields = mapOf(
-                "uid" to fsStr(uid),
-                "prizePaise" to fsInt(prize),
-                "date" to fsStr(today),
-                "status" to fsStr("credited"),
-                "createdAt" to fsTs(nowMillis())
-            )
-            writes.add(updateWriteJson("spinWins/$winId", winFields, null, false))
-        }
-
-        val err = fsCommit(writes, token)
+        val err = fsCommit(listOf(updateWriteJson("users/$uid", fields, mask, true)), token)
         if (err != null) return SpinOutcome.Rejected("NETWORK", err)
-        return SpinOutcome.Ok(
-            prizePaise = prize,
-            segment = if (blntJackpot) "B"
-                else SegmentPicker.pickSegment(c, user.walletPaise, prize),
-            blntJackpot = blntJackpot,
-            directBig = SpinLogic.isDirectBig(user.walletPaise, prize),
-            walletAfterPaise = walletAfter,
-            dailyLeftAfter = if (useGift) dailyLeft else dailyLeft - 1,
-            giftLeftAfter = if (useGift) giftLeft - 1 else giftLeft,
-            wasFirstSpin = !user.spinFirstDone,
-            todayStr = today,
-            verifyUsedToday = if (postDate == today) postUsed else 0,
-            verifyGiftUsed = postGift
-        )
+
+        val verifyUsedToday = if (postDate == today) postUsed else 0
+        val key = "webspin_${today}_${verifyUsedToday}_${postGift}"
+        val prize = CoinsApi.appSpinPrize(today, verifyUsedToday, postGift, key)
+        val dailyLeftAfter = if (useGift) dailyLeft else dailyLeft - 1
+        val giftLeftAfter = if (useGift) giftLeft - 1 else giftLeft
+        return when {
+            prize.ok -> SpinOutcome.Ok(
+                prizeCoins = prize.lng("grantedCoins"),
+                segmentIndex = CoinSpinLogic.segmentIndex(prize.lng("grantedCoins").toInt()),
+                todayCoinsAfter = prize.lng("todayCount").toInt(),
+                dailyLeftAfter = dailyLeftAfter,
+                giftLeftAfter = giftLeftAfter,
+                wasFirstSpin = !user.spinFirstDone,
+                pendingKey = null,
+                todayStr = today,
+                verifyUsedToday = verifyUsedToday,
+                verifyGiftUsed = postGift
+            )
+            prize.errorCode == "spin_coin_prize_cap" ->
+                SpinOutcome.Rejected("COIN_CAP", CoinSpinLogic.CAP_MESSAGE)
+            else -> SpinOutcome.Ok(
+                // Prize call ka jawab nahi aaya — spin record ho gaya
+                // hai; UI isi key se (bina naya spin kharch kiye)
+                // coins confirm kar sakti hai.
+                prizeCoins = null,
+                segmentIndex = -1,
+                todayCoinsAfter = maxOf(0, todayCoins),
+                dailyLeftAfter = dailyLeftAfter,
+                giftLeftAfter = giftLeftAfter,
+                wasFirstSpin = !user.spinFirstDone,
+                pendingKey = key,
+                todayStr = today,
+                verifyUsedToday = verifyUsedToday,
+                verifyGiftUsed = postGift
+            )
+        }
+    }
+
+    /** Pending prize ki dobara tasdeek — wahi idempotency key, naya
+     *  spin kharch NAHI hota; Worker wahi inaam lautata hai. */
+    data class SpinPrizeConfirm(
+        val ok: Boolean,
+        val prizeCoins: Long = 0L,
+        val segmentIndex: Int = -1,
+        val todayCoinsAfter: Int = 0,
+        val errorCode: String? = null
+    )
+
+    suspend fun confirmSpinPrize(key: String, spinDate: String, usedToday: Int, giftUsed: Int): SpinPrizeConfirm {
+        val r = CoinsApi.appSpinPrize(spinDate, usedToday, giftUsed, key)
+        return if (r.ok) {
+            SpinPrizeConfirm(
+                ok = true,
+                prizeCoins = r.lng("grantedCoins"),
+                segmentIndex = CoinSpinLogic.segmentIndex(r.lng("grantedCoins").toInt()),
+                todayCoinsAfter = r.lng("todayCount").toInt()
+            )
+        } else {
+            SpinPrizeConfirm(ok = false, errorCode = r.errorCode)
+        }
+    }
+
+    // ── Special Spin (referral par mila hua; 100/200, seema se bahar) ──
+    sealed interface SpecialSpinOutcome {
+        data class Ok(
+            val prizeCoins: Long,
+            val segmentIndex: Int,
+            val specialLeft: Int
+        ) : SpecialSpinOutcome
+        data class Rejected(val code: String, val message: String) : SpecialSpinOutcome
+    }
+
+    suspend fun specialSpin(): SpecialSpinOutcome {
+        val token = FirebaseApi.validToken()
+            ?: return SpecialSpinOutcome.Rejected("NETWORK", "Please sign in again.")
+        FirebaseApi.uid ?: return SpecialSpinOutcome.Rejected("NETWORK", "Please sign in again.")
+        val cfg = loadWebConfig(token)
+        if (cfg.earnPaused) return SpecialSpinOutcome.Rejected("PAUSED", PAUSED_MSG)
+        if (!cfg.coins.enabled) return SpecialSpinOutcome.Rejected("COINS_OFF", "Coin rewards are turned off right now.")
+        val user = freshUser(token) ?: return SpecialSpinOutcome.Rejected("NETWORK", PAUSED_MSG)
+        val today = todayIstE()
+        if (user.walletFrozen) return SpecialSpinOutcome.Rejected("FROZEN", FROZEN_MSG)
+        if (SpinLogic.isEarnBanned(user.earnBanDate, today))
+            return SpecialSpinOutcome.Rejected("BAN", BAN_MSG)
+        if (user.specialSpins <= 0) {
+            return SpecialSpinOutcome.Rejected(
+                "NO_SPECIAL",
+                "No Special Spin available. Refer a friend to earn one — it can win 100 or 200 coins!"
+            )
+        }
+        // Faisla + katauti + credit — sab Worker ke usi route ke
+        // special mode me (users.specialSpins -1, [100,200] se draw,
+        // roz ki seema ko haath nahi). Key har koshish ki apni hai;
+        // server par katauti ek hi transaction me hoti hai.
+        val r = CoinsApi.appSpinSpecial("webspecial_" + randomUuid())
+        return if (r.ok) {
+            SpecialSpinOutcome.Ok(
+                prizeCoins = r.lng("grantedCoins"),
+                segmentIndex = CoinSpinLogic.specialSegmentIndex(r.lng("grantedCoins").toInt()),
+                specialLeft = r.lng("specialSpins").toInt()
+            )
+        } else {
+            SpecialSpinOutcome.Rejected(
+                r.errorCode ?: "NETWORK",
+                coinErrorMessage(r.errorCode, cfg.coins)
+            )
+        }
     }
 
     // ── Bonus codes (app EarnApi.redeemBonus) ───────────────────────────────

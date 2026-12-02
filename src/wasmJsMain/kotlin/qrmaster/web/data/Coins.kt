@@ -17,9 +17,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * hai (wahi users/{uid} doc).
  *
  * Web-khass baatein:
- *  - Spin ka BLNT inaam (1–2 coin) POST /v1/spin/coinprize se — key
- *    usi spin ke committed counters se banti hai, server user doc ke
- *    asal counters se jaanchta hai.
+ *  - Spin ka coin inaam POST /v1/spin/appcoinprize se (app wala hi
+ *    route, 2026-12-02 se) — key usi spin ke committed counters se
+ *    banti hai, server user doc ke asal counters se jaanchta hai.
+ *    Special Spin bhi isi route ke special mode se chalta hai.
  *  - Watch-Ads-&-Spin: POST /v1/spin/adstart + /v1/spin/adstep —
  *    2 sponsored steps = +1 gift spin (server token, roz ki hadd
  *    webSpinAdDailyCap). Asal ad-dekhna web par SDK callback se
@@ -72,7 +73,9 @@ fun coinPolicyLines(cfg: CoinWebConfig): List<String> = listOf(
 fun coinErrorMessage(code: String?, cfg: CoinWebConfig): String = when (code) {
     "coin_daily_cap" -> "You have watched all of today's coin ads. Come back tomorrow!"
     "spin_ad_daily_cap" -> "You have used all of today's ad spins. Come back tomorrow!"
-    "spin_coin_prize_cap" -> "You have earned all of today's spin coins. Come back tomorrow!"
+    "spin_coin_prize_cap" -> "You have earned today's 20 spin coins. More coins tomorrow!"
+    "no_special_spin" -> "No Special Spin available right now."
+    "coins_disabled" -> "Coin rewards are turned off right now."
     "grant_too_fast", "step_too_fast" -> "Please wait a few seconds and try again."
     "insufficient_coins" -> "Not enough coins yet — keep earning to collect more."
     "redeem_locked" -> "Watch ${cfg.redeemUnlockAds} ads in the Kitnook Android app to unlock redeem."
@@ -105,6 +108,7 @@ fun coinErrorMessage(code: String?, cfg: CoinWebConfig): String = when (code) {
 data class CoinTxnWeb(
     val id: String,
     val type: String,
+    val source: String,
     val coins: Long,
     val spins: Long,
     val rewardType: String,
@@ -179,18 +183,14 @@ suspend fun loadCoinBalance(): Long? {
     return (doc as? DocFetch.Found)?.fields?.eLong("coins")
 }
 
-/** Balance + history + pending gifts Firestore se; rewards Worker se. */
-suspend fun loadCoinWebState(): CoinWebState? {
-    val token = FirebaseApi.validToken() ?: return null
-    val uid = FirebaseApi.uid ?: return null
-    val userDoc = fsGetDoc("users/$uid", token)
-    val balance = (userDoc as? DocFetch.Found)?.fields?.eLong("coins") ?: 0L
-
-    val txnRows = fsQueryEq("coinTxns", "uid", uid, 100, token) ?: emptyList()
-    val history = txnRows.map { (id, f) ->
+/** Coin ledger (coinTxns) — apni history, nayi se purani. */
+suspend fun fetchCoinHistory(token: String, uid: String, limit: Int = 100): List<CoinTxnWeb> {
+    val txnRows = fsQueryEq("coinTxns", "uid", uid, limit, token) ?: emptyList()
+    return txnRows.map { (id, f) ->
         CoinTxnWeb(
             id = id,
             type = f.eStr("type"),
+            source = f.eStr("source"),
             coins = f.eLong("coins"),
             spins = f.eLong("spins"),
             rewardType = f.eStr("rewardType"),
@@ -198,6 +198,72 @@ suspend fun loadCoinWebState(): CoinWebState? {
             createdAtMs = f.eTsMs("createdAt")
         )
     }.sortedByDescending { it.createdAtMs }
+}
+
+/**
+ * Coin Spin ke shudh niyam — Android app ke CoinSpinLogic ki hu-ba-hu
+ * copy (Ayan ka naya niyam 2026-12-02): aam pahiya SIRF 6 chhote hisse
+ * (1, 5, 10, 2, 20, 15 — ghadi ki disha me, upar se), har spin par
+ * coin pakka; ek din me aam spin se kul MAX 20 coins; Special Spin ke
+ * hisse sirf 100/200 aur woh seema se bahar. Asal faisla + credit
+ * Worker (appcoinprize) karta hai — yahan sirf hisaab/dikhana hai.
+ */
+object CoinSpinLogic {
+    val SEGMENTS: List<Int> = listOf(1, 5, 10, 2, 20, 15)
+    val SPECIAL_SEGMENTS: List<Int> = listOf(100, 200)
+    const val SEGMENT_DEG = 60.0
+    const val SPECIAL_SEGMENT_DEG = 180.0
+    const val DAILY_COIN_CAP = 20
+    const val CAP_MESSAGE = "You have earned today's 20 spin coins. More coins tomorrow!"
+
+    fun segmentIndex(coins: Int): Int {
+        val i = SEGMENTS.indexOf(coins)
+        return if (i >= 0) i else 0
+    }
+
+    fun specialSegmentIndex(coins: Int): Int {
+        val i = SPECIAL_SEGMENTS.indexOf(coins)
+        return if (i >= 0) i else 0
+    }
+
+    fun roomLeft(earnedToday: Int): Int = maxOf(0, DAILY_COIN_CAP - maxOf(0, earnedToday))
+
+    fun capReached(earnedToday: Int): Boolean = earnedToday >= DAILY_COIN_CAP
+
+    /**
+     * Aaj (IST) AAM spin se kamaye kul coins — coinTxns history se
+     * (sirf type "spin_prize" + source "app_spin"; Special Spin
+     * (source "special_spin") is seema me NAHI gina jata — app aur
+     * Worker ki ginati bhi bilkul yahi hai).
+     */
+    fun spinCoinsToday(history: List<CoinTxnWeb>, todayIst: String): Int {
+        var sum = 0
+        for (t in history) {
+            if (t.type == "spin_prize" && t.source == "app_spin" &&
+                istDateOf(t.createdAtMs) == todayIst && t.coins > 0
+            ) {
+                sum += t.coins.toInt()
+            }
+        }
+        return sum
+    }
+}
+
+/** Aaj ke aam-spin coins ki ginati (spin page ki seema-dikhane ke liye). */
+suspend fun loadSpinCoinsToday(todayIst: String): Int {
+    val token = FirebaseApi.validToken() ?: return 0
+    val uid = FirebaseApi.uid ?: return 0
+    return CoinSpinLogic.spinCoinsToday(fetchCoinHistory(token, uid), todayIst)
+}
+
+/** Balance + history + pending gifts Firestore se; rewards Worker se. */
+suspend fun loadCoinWebState(): CoinWebState? {
+    val token = FirebaseApi.validToken() ?: return null
+    val uid = FirebaseApi.uid ?: return null
+    val userDoc = fsGetDoc("users/$uid", token)
+    val balance = (userDoc as? DocFetch.Found)?.fields?.eLong("coins") ?: 0L
+
+    val history = fetchCoinHistory(token, uid)
 
     val giftRows = fsQueryEq("userGifts", "userId", uid, 50, token) ?: emptyList()
     val gifts = giftRows.map { (id, f) ->
@@ -313,21 +379,33 @@ object CoinsApi {
             """{"idempotencyKey":${FirebaseApi.jsonStr(randomUuid())},"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
         )
 
-    /** BLNT spin ka coin inaam — key usi spin ke committed counters se. */
-    suspend fun spinCoinPrize(spinDate: String, usedToday: Int, giftUsed: Int): CallResult {
-        val key = "spinprize_${spinDate}_${usedToday}_${giftUsed}"
+    /**
+     * Spin ka coin inaam — app wala hi Worker route (/v1/spin/
+     * appcoinprize): server committed counters padh kar tasdeek
+     * karta hai, phir chhoti seedhi [1,2,5,10,15,20] me se — sirf
+     * jo roz ki bachi 20-coin seema me fit hon — inaam kheench kar
+     * POORA credit karta hai (katauti kabhi nahi). Key usi spin ke
+     * committed counters se banti hai; dobara bhejna surakshit hai
+     * (wahi inaam, dobara credit nahi). Jawab ka todayCount = aaj
+     * ke kul aam-spin coins (seema 20).
+     */
+    suspend fun appSpinPrize(spinDate: String, usedToday: Int, giftUsed: Int, key: String): CallResult {
         return post(
-            "/v1/spin/coinprize",
-            """{"idempotencyKey":${FirebaseApi.jsonStr(key)},"spinDate":${FirebaseApi.jsonStr(spinDate)},"usedToday":$usedToday,"giftUsed":$giftUsed,"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
+            "/v1/spin/appcoinprize",
+            """{"idempotencyKey":${FirebaseApi.jsonStr(key)},"spinDate":${FirebaseApi.jsonStr(spinDate)},"usedToday":$usedToday,"giftUsed":$giftUsed,"extraUsed":0,"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
         )
     }
 
-    /** Ad-earned spin ka BLNT faisla — server tay karta hai: asal BLNT ya 1–2 coin. */
-    suspend fun adSpinResult(spinDate: String, usedToday: Int, giftUsed: Int): CallResult {
-        val key = "spinprize_${spinDate}_${usedToday}_${giftUsed}"
+    /**
+     * Special Spin — yahi route, special mode: counters ki tasdeek
+     * nahi; server users.specialSpins se ek ghata kar bade hisson
+     * [100, 200] se inaam deta hai — roz ki seema se poori bahar.
+     * Jawab me specialSpins = bache hue Special Spins.
+     */
+    suspend fun appSpinSpecial(key: String): CallResult {
         return post(
-            "/v1/spin/adspin-result",
-            """{"idempotencyKey":${FirebaseApi.jsonStr(key)},"spinDate":${FirebaseApi.jsonStr(spinDate)},"usedToday":$usedToday,"giftUsed":$giftUsed,"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
+            "/v1/spin/appcoinprize",
+            """{"idempotencyKey":${FirebaseApi.jsonStr(key)},"special":true,"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
         )
     }
 
