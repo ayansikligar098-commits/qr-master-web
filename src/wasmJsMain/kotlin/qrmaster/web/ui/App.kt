@@ -578,9 +578,10 @@ fun App() {
             }
         } catch (e: Exception) { }
         try {
-            val meta = pageMetaFor(slug)
+            val s2 = slugOf(state)
+            val meta = pageMetaFor(s2)
             setPageMeta(meta.first, meta.second,
-                "https://kitnook.xyz" + if (slug.isEmpty()) "/" else "/$slug")
+                "https://kitnook.xyz" + if (s2.isEmpty()) "/" else "/$s2")
         } catch (e: Exception) { }
     }
     DisposableEffect(Unit) {

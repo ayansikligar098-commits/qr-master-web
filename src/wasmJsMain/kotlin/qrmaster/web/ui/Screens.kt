@@ -5186,6 +5186,7 @@ fun PremiumScreen(state: AppState) {
                 }
             }
         }
+        item { SiteFooter() }
         item { Spacer(Modifier.height(8.dp)) }
     }
 
@@ -5208,8 +5209,6 @@ fun PremiumScreen(state: AppState) {
             onClose = { buyPack = null },
             onDone = { buyPack = null; reloadRequests() }
         )
-        item { SiteFooter() }
-        item { Spacer(Modifier.height(10.dp)) }
     }
 }
 
