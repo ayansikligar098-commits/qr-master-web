@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1791,8 +1792,9 @@ fun PdfConverterScreen(state: AppState) {
     // Mask PDF tool state: black boxes per page (1-based page -> boxes in
     // DISPLAYED page points, origin top-left — the same coordinates the
     // PDF Editor's export burns as opaque rectangles). The current page
-    // is rendered with the editor's renderPage op; boxes are drawn by
-    // dragging on the page image.
+    // is rendered with the editor's renderPage op; boxes are placed by
+    // tapping two opposite corners on the page image (a drag gesture is
+    // swallowed by the scrolling page on this screen, so taps are used).
     var maskPage by remember { mutableStateOf(1) }
     var maskTotal by remember { mutableStateOf<Int?>(null) }
     var maskBoxes by remember { mutableStateOf<Map<Int, List<List<Float>>>>(emptyMap()) }
@@ -1801,7 +1803,7 @@ fun PdfConverterScreen(state: AppState) {
     var maskPageH by remember { mutableStateOf(0f) }
     var maskLoading by remember { mutableStateOf(false) }
     var maskDisp by remember { mutableStateOf(IntSize.Zero) }
-    var maskDraft by remember { mutableStateOf<List<Float>?>(null) }
+    var maskCorner by remember { mutableStateOf<List<Float>?>(null) }
     var maskSelected by remember { mutableStateOf<Int?>(null) }
 
     fun renderMaskPage(page: Int) {
@@ -1841,13 +1843,13 @@ fun PdfConverterScreen(state: AppState) {
         orgOrder = emptyList()
         maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
         maskBitmap = null; maskPageW = 0f; maskPageH = 0f
-        maskDraft = null; maskSelected = null
+        maskCorner = null; maskSelected = null
     }
     // Mask PDF: a newly loaded file starts with no boxes, on page 1.
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
         if (selectedTool == "Mask PDF" && files.isNotEmpty()) {
             maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
-            maskDraft = null; maskSelected = null
+            maskCorner = null; maskSelected = null
             renderMaskPage(1)
         }
     }
@@ -2137,7 +2139,7 @@ fun PdfConverterScreen(state: AppState) {
                             )
                         }
                         "Mask PDF" -> {
-                            Text("Drag a box over anything private — an Aadhaar number, a photo, a signature — and it is covered with a solid black box in the downloaded PDF. Mask as many pages as you need; switch pages below.",
+                            Text("Tap one corner of anything private — an Aadhaar number, a photo, a signature — then tap the opposite corner, and it is covered with a solid black box in the downloaded PDF. Mask as many pages as you need; switch pages below.",
                                 fontSize = 12.sp, color = MutedText)
                             Text("Masking hides the text on screen and in print, but the words underneath stay inside the file — it hides them, it does not erase them. Good for a masked copy to share; not certified removal.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2167,46 +2169,37 @@ fun PdfConverterScreen(state: AppState) {
                                         .background(Color(0xFFF3F2FA))
                                         .onSizeChanged { maskDisp = it }
                                         .pointerInput(maskPage, maskBitmap) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    var down = awaitPointerEvent()
-                                                    while (down.type != PointerEventType.Press) down = awaitPointerEvent()
-                                                    val start = down.changes.firstOrNull()?.position ?: continue
-                                                    down.changes.firstOrNull()?.consume()
-                                                    var cur = start
-                                                    var released = false
-                                                    while (!released) {
-                                                        val ev = awaitPointerEvent()
-                                                        val ch = ev.changes.firstOrNull() ?: break
-                                                        cur = ch.position
-                                                        if (ev.type == PointerEventType.Move) {
-                                                            ch.consume()
-                                                            maskDraft = listOf(
-                                                                min(start.x, cur.x), min(start.y, cur.y),
-                                                                abs(cur.x - start.x), abs(cur.y - start.y)
-                                                            )
-                                                        } else if (ev.type == PointerEventType.Release) released = true
+                                            detectTapGestures(
+                                                onTap = { pos ->
+                                                    if (maskDisp.width <= 0 || maskPageW <= 0f) return@detectTapGestures
+                                                    val px = pos.x * maskPageW / maskDisp.width.toFloat()
+                                                    val py = pos.y * maskPageH / maskDisp.height.toFloat()
+                                                    val list = maskBoxes[maskPage].orEmpty()
+                                                    // Tap inside an existing box: select it.
+                                                    val hit = list.indexOfLast { b ->
+                                                        px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3]
                                                     }
-                                                    val d = maskDraft; maskDraft = null
-                                                    if (d != null && maskDisp.width > 0 && d[2] > 6f && d[3] > 6f) {
-                                                        val sx = maskPageW / maskDisp.width.toFloat()
-                                                        val sy = maskPageH / maskDisp.height.toFloat()
-                                                        val box = listOf(d[0] * sx, d[1] * sy, d[2] * sx, d[3] * sy)
-                                                        val list = maskBoxes[maskPage].orEmpty() + listOf(box)
-                                                        maskBoxes = maskBoxes + (maskPage to list)
-                                                        maskSelected = list.size - 1
+                                                    if (hit >= 0) { maskSelected = hit; maskCorner = null; return@detectTapGestures }
+                                                    maskSelected = null
+                                                    val corner = maskCorner
+                                                    if (corner == null) {
+                                                        // First corner of a new box.
+                                                        maskCorner = listOf(px, py)
                                                     } else {
-                                                        // A tap, not a drag: select the box
-                                                        // under the finger, or clear the selection.
-                                                        val sx = maskPageW / maskDisp.width.toFloat()
-                                                        val sy = maskPageH / maskDisp.height.toFloat()
-                                                        val px = cur.x * sx; val py = cur.y * sy
-                                                        maskSelected = maskBoxes[maskPage].orEmpty()
-                                                            .indexOfLast { b -> px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3] }
-                                                            .takeIf { it >= 0 }
+                                                        val x0 = minOf(corner[0], px); val y0 = minOf(corner[1], py)
+                                                        val w = abs(px - corner[0]); val h = abs(py - corner[1])
+                                                        if (w > 6f && h > 6f) {
+                                                            val updated = list + listOf(listOf(x0, y0, w, h))
+                                                            maskBoxes = maskBoxes + (maskPage to updated)
+                                                            maskSelected = updated.size - 1
+                                                            maskCorner = null
+                                                        } else {
+                                                            // Too small: treat this tap as the new first corner.
+                                                            maskCorner = listOf(px, py)
+                                                        }
                                                     }
                                                 }
-                                            }
+                                            )
                                         }
                                 ) {
                                     androidx.compose.foundation.Image(
@@ -2225,15 +2218,18 @@ fun PdfConverterScreen(state: AppState) {
                                                 size = Size(b[2] * sx, b[3] * sy),
                                                 style = Stroke(width = 3f))
                                         }
-                                        maskDraft?.let { d ->
-                                            drawRect(Color.Black.copy(alpha = 0.7f),
-                                                topLeft = Offset(d[0], d[1]), size = Size(d[2], d[3]))
+                                        maskCorner?.let { c ->
+                                            drawCircle(Color(0xFF7C3AED), radius = 9f,
+                                                center = Offset(c[0] * sx, c[1] * sy))
+                                            drawCircle(Color.White, radius = 4f,
+                                                center = Offset(c[0] * sx, c[1] * sy))
                                         }
                                     }
                                 }
                                 val totalBoxes = maskBoxes.values.sumOf { it.size }
                                 Text(
-                                    if (totalBoxes == 0) "Drag on the page to draw a black box over the text to hide."
+                                    if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
+                                    else if (totalBoxes == 0) "Tap one corner of the text to hide, then tap the opposite corner."
                                     else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — tap a box to select it, then remove it if needed.",
                                     fontSize = 12.sp, color = MutedText
                                 )
@@ -2546,7 +2542,7 @@ fun PdfConverterScreen(state: AppState) {
                                 val total = pageCount ?: maskTotal ?: 0
                                 if (total <= 0) { errorText = "Could not read this PDF."; return@launch }
                                 val maskedCount = maskBoxes.values.sumOf { it.size }
-                                if (maskedCount == 0) { errorText = "Drag a box over the text to hide first."; return@launch }
+                                if (maskedCount == 0) { errorText = "Tap two corners over the text to hide first."; return@launch }
                                 busy = true; errorText = null; statusText = "Building your masked PDF…"
                                 if (ensurePdfLibsReady() != null) { busy = false; errorText = "PDF library is still loading. Try again in a moment."; return@launch }
                                 val b64 = loadFileBase64(f.id) ?: run { busy = false; errorText = "Could not read the file."; return@launch }
