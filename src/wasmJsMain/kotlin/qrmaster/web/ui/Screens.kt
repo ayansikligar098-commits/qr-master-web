@@ -807,8 +807,8 @@ private fun CategoryCard(c: CatDef, modifier: Modifier, onClick: () -> Unit) {
 /**
  * "Get the Android App" card on Home. Version + download target come
  * live from the public version feed (AppState.loadAppRelease): while
- * loading the button shows a spinner, on failure it honestly falls
- * back to the public releases page.
+ * loading the button shows a spinner, on failure it falls back to
+ * the same-domain APK path (/app/Kitnook.apk).
  */
 @Composable
 fun AppDownloadCard(state: AppState) {
@@ -918,7 +918,7 @@ private fun AppDownloadButton(state: AppState, loading: Boolean, hasRelease: Boo
             Text(
                 when {
                     hasRelease -> "Download APK"
-                    failed -> "View All Releases"
+                    failed -> "Download APK"
                     else -> "Please wait\u2026"
                 },
                 color = PurplePrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp

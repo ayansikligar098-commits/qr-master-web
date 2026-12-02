@@ -61,7 +61,7 @@ import qrmaster.web.data.AppReleaseInfo
 import qrmaster.web.data.EarnApi
 import qrmaster.web.data.FirebaseApi
 import qrmaster.web.data.Profile
-import qrmaster.web.data.RELEASES_PAGE_URL
+import qrmaster.web.data.APP_APK_PATH
 import qrmaster.web.data.WebUser
 import qrmaster.web.data.ensureReferralProfile
 import qrmaster.web.data.fetchAppRelease
@@ -428,7 +428,7 @@ fun downloadAppAction(state: AppState) {
     val rel = state.appRelease
     when {
         rel != null -> downloadUrl(rel.apkUrl, rel.fileName)
-        state.appReleaseFailed -> openExternal(RELEASES_PAGE_URL)
+        state.appReleaseFailed -> downloadUrl(APP_APK_PATH, "Kitnook.apk")
         else -> state.toast("Checking for the latest app version…")
     }
 }

@@ -991,7 +991,7 @@ fun AboutScreen(state: AppState) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Links", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NavyText)
                     OutlinedButton(
-                        onClick = { openExternal("https://ayansikligar098-commits.github.io/privacy-qr-master.html") },
+                        onClick = { openExternal("/privacy.html") },
                         shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     ) { Text("Privacy Policy", fontSize = 12.5.sp) }
                     OutlinedButton(

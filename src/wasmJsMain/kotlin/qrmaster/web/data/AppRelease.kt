@@ -5,11 +5,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Latest Android app release, read at runtime from the same public
- * version feed the Android app itself polls for updates
- * (version-native.json on GitHub Pages). Nothing is hardcoded here:
- * when a new production APK is published to the feed, this website
- * automatically offers that exact build.
+ * Latest Android app release, read at runtime from this website's own
+ * release feed (/app/version.json, served from the same domain as the
+ * site). The APK itself is served from the same domain too
+ * (/app/Kitnook.apk) — no external host is involved in the download.
  */
 data class AppReleaseInfo(
     val versionName: String,
@@ -21,11 +20,11 @@ data class AppReleaseInfo(
         get() = apkUrl.substringAfterLast('/').ifBlank { "Kitnook.apk" }
 }
 
-const val RELEASE_FEED_URL = "https://ayansikligar098-commits.github.io/version-native.json"
+/** Same-domain release feed (version name/code + APK path). */
+const val RELEASE_FEED_URL = "/app/version.json"
 
-/** Fallback when the feed cannot be loaded: the public releases list. */
-const val RELEASES_PAGE_URL =
-    "https://github.com/ayansikligar098-commits/ayansikligar098-commits.github.io/releases"
+/** Same-domain APK path, used when the feed cannot be loaded. */
+const val APP_APK_PATH = "/app/Kitnook.apk"
 
 /** Returns the latest release info, or null if the feed is unreachable/invalid. */
 suspend fun fetchAppRelease(): AppReleaseInfo? {
