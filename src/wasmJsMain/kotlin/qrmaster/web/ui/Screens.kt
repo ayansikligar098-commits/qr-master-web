@@ -3618,11 +3618,6 @@ fun SpinScreen(state: AppState) {
                                     fontSize = 12.sp, color = MutedText,
                                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
                                 )
-                                Text(
-                                    "Daily limit: ${qrmaster.web.data.CoinSpinLogic.DAILY_COIN_CAP} coins · Today: ${snap.spinCoinsToday}/${qrmaster.web.data.CoinSpinLogic.DAILY_COIN_CAP}",
-                                    fontSize = 12.sp, color = MutedText,
-                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
-                                )
                                 if (snap.extraGranted > 0) {
                                     Text(
                                         "Bonus spins (${snap.extraGranted}) are spent in the Android app.",
@@ -3720,7 +3715,7 @@ fun SpinScreen(state: AppState) {
                                             Text("Today's Coin Limit Reached", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                         }
                                         Text(
-                                            "You have earned today's 20 spin coins. More coins tomorrow!",
+                                            "You have earned today's spin coins. More coins tomorrow!",
                                             fontSize = 12.sp, color = MutedText
                                         )
                                     }
@@ -3857,7 +3852,7 @@ fun SpinScreen(state: AppState) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Special Spin", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
                                             Text(
-                                                "Win 100 or 200 coins — outside the daily 20-coin limit.",
+                                                "Win 100 or 200 coins — only on this special wheel.",
                                                 fontSize = 12.sp, color = MutedText
                                             )
                                         }

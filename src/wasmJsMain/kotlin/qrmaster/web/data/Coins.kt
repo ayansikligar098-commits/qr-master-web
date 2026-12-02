@@ -73,7 +73,7 @@ fun coinPolicyLines(cfg: CoinWebConfig): List<String> = listOf(
 fun coinErrorMessage(code: String?, cfg: CoinWebConfig): String = when (code) {
     "coin_daily_cap" -> "You have watched all of today's coin ads. Come back tomorrow!"
     "spin_ad_daily_cap" -> "You have used all of today's ad spins. Come back tomorrow!"
-    "spin_coin_prize_cap" -> "You have earned today's 20 spin coins. More coins tomorrow!"
+    "spin_coin_prize_cap" -> "You have earned today's spin coins. More coins tomorrow!"
     "no_special_spin" -> "No Special Spin available right now."
     "coins_disabled" -> "Coin rewards are turned off right now."
     "grant_too_fast", "step_too_fast" -> "Please wait a few seconds and try again."
