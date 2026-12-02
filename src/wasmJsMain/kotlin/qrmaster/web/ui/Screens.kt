@@ -1251,7 +1251,7 @@ private fun HomeToolsAndCategories(state: AppState) {
                     state.toolsChip = "All Tools"; state.navigate(Screen.AllTools)
                 }
                 Spacer(Modifier.height(11.dp))
-                val cols = if (maxWidth >= 600.dp) 2 else 1
+                val cols = if (this@BoxWithConstraints.maxWidth >= 600.dp) 2 else 1
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     popular.chunked(cols).forEach { rowTools ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
