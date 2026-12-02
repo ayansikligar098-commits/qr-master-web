@@ -5623,7 +5623,14 @@ fun LoginScreen(state: AppState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.TopCenter) {
+    // verticalScroll ZAROORI hai: shell ka content hissa fixed-height
+    // hai aur card ki kul height chhote mobile viewport se zyada hoti
+    // hai — bina scroll ke card neeche se cap ho jata tha aur katai
+    // thik Password field par padti thi (Ayan ki photo, 2 Dec).
+    Box(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
         WhiteCard(Modifier.widthIn(max = 430.dp).fillMaxWidth()) {
             Column(
                 Modifier.padding(26.dp),
