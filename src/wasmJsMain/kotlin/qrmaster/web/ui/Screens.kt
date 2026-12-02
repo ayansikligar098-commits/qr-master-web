@@ -3191,6 +3191,52 @@ fun CoinBadge(size: androidx.compose.ui.unit.Dp = 18.dp) {
     }
 }
 
+// ── Google ka ASAL "G" logo (chaar rang) — resmi Google "G" SVG ke
+// hi path (48×48 canvas), Compose Canvas par asal code se bane hue;
+// koi image file/hotlink nahi. Rang Google ke resmi: #FFC107
+// (peela), #FF3D00 (laal), #4CAF50 (hara), #1976D2 (neela). Path
+// data absolute M/L/C/Z roop me hai (usi resmi aakaar ka converted
+// roop — gol hisse cubic vakr se bane hain), isliye chhota parser
+// kaafi hai.
+private val GOOGLE_G_PATHS: List<Pair<Long, String>> = listOf(
+    0xFFFFC107L to "M 43.609375 20.082031 L 42 20.082031 L 42 20 L 24 20 L 24 28 L 35.304688 28 C 33.652344 32.65625 29.222656 36 24 36 C 17.371094 36 12 30.628906 12 24 C 12 17.371094 17.371094 12 24 12 C 27.058594 12 29.84375 13.152344 31.960938 15.039063 L 37.617188 9.382813 C 34.046875 6.054688 29.269531 4 24 4 C 12.953125 4 4 12.953125 4 24 C 4 35.046875 12.953125 44 24 44 C 35.046875 44 44 35.046875 44 24 C 44 22.660156 43.863281 21.351563 43.609375 20.082031 Z",
+    0xFFFF3D00L to "M 6.304688 14.691406 L 12.878906 19.511719 C 14.65625 15.109375 18.960938 12 24 12 C 27.058594 12 29.84375 13.152344 31.960938 15.039063 L 37.617188 9.382813 C 34.046875 6.054688 29.269531 4 24 4 C 16.316406 4 9.65625 8.335938 6.304688 14.691406 Z",
+    0xFF4CAF50L to "M 24 44 C 29.164063 44 33.859375 42.023438 37.410156 38.808594 L 31.21875 33.570313 C 29.210938 35.089844 26.714844 36 24 36 C 18.796875 36 14.382813 32.683594 12.71875 28.054688 L 6.195313 33.078125 C 9.503906 39.554688 16.226563 44 24 44 Z",
+    0xFF1976D2L to "M 43.609375 20.082031 L 42 20.082031 L 42 20 L 24 20 L 24 28 L 35.304688 28 C 34.511719 30.238281 33.070313 32.164063 31.214844 33.570313 C 31.21875 33.570313 31.21875 33.570313 31.21875 33.570313 L 37.410156 38.808594 C 36.972656 39.203125 44 34 44 24 C 44 22.660156 43.863281 21.351563 43.609375 20.082031 Z"
+)
+
+/** Absolute M/L/C/Z wale SVG path data ko Compose Path me badlo. */
+private fun svgPathCompose(pathData: String, scale: Float): Path {
+    val tokens = Regex("[MLCZ]|\\d*\\.?\\d+").findAll(pathData).map { it.value }.toList()
+    val p = Path()
+    var i = 0
+    var cmd = 'M'
+    fun num(): Float = tokens[i++].toFloat() * scale
+    while (i < tokens.size) {
+        val t = tokens[i]
+        if (t.length == 1 && (t[0] == 'M' || t[0] == 'L' || t[0] == 'C' || t[0] == 'Z')) {
+            cmd = t[0]; i++
+        }
+        when (cmd) {
+            'M' -> { p.moveTo(num(), num()); cmd = 'L' }
+            'L' -> p.lineTo(num(), num())
+            'C' -> p.cubicTo(num(), num(), num(), num(), num(), num())
+            'Z' -> p.close()
+        }
+    }
+    return p
+}
+
+@Composable
+fun GoogleGLogo(size: androidx.compose.ui.unit.Dp = 22.dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.minDimension / 48f
+        for ((argb, d) in GOOGLE_G_PATHS) {
+            drawPath(svgPathCompose(d, s), Color(argb))
+        }
+    }
+}
+
 
 @Composable
 fun SpinScreen(state: AppState) {
@@ -5623,13 +5669,9 @@ fun LoginScreen(state: AppState) {
                     if (googleBusy) {
                         CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.size(19.dp))
                     } else {
-                        Box(
-                            Modifier.size(24.dp).clip(CircleShape)
-                                .border(1.dp, Color(0xFFE2E2EF), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("G", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF4285F4))
-                        }
+                        // Google ka asal chaar-rang "G" logo (upar
+                        // GoogleGLogo dekho) — saada "G" akshar hata.
+                        GoogleGLogo(22.dp)
                         Spacer(Modifier.width(10.dp))
                         Text(
                             if (isRegister) "Sign up with Google" else "Continue with Google",
