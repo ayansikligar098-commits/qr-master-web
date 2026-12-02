@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://kitnook.pages.dev/sitemap.xml
+Sitemap: https://kitnook.xyz/sitemap.xml

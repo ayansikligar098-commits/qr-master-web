@@ -225,3 +225,8 @@ external fun pollPushUnsubscribe(): String
 /** Notification permission ki maujooda haalat: granted/denied/default/unsupported. */
 @JsFun("() => { try { return ('Notification' in window) ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; } }")
 external fun pushPermissionState(): String
+
+/** SEO: current page ka title, meta description, canonical aur
+ *  Open Graph tags update karta hai (har route ka apna parichay). */
+@JsFun("(t, d, u) => { document.title = t; var m = document.querySelector('meta[name="description"]'); if (m) { m.setAttribute('content', d); } var c = document.querySelector('link[rel="canonical"]'); if (c) { c.setAttribute('href', u); } var ot = document.querySelector('meta[property="og:title"]'); if (ot) { ot.setAttribute('content', t); } var od = document.querySelector('meta[property="og:description"]'); if (od) { od.setAttribute('content', d); } var ou = document.querySelector('meta[property="og:url"]'); if (ou) { ou.setAttribute('content', u); } }")
+external fun setPageMeta(title: String, description: String, url: String)

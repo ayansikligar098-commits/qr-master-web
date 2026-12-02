@@ -567,7 +567,8 @@ fun DashboardScreen(state: AppState) {
         item { AppDownloadCard(state) }
         item { UpdateNoticeCard(state) }
         item { CustomButtonsHomeSection(state) }
-        item { Spacer(Modifier.height(8.dp)) }
+        item { SiteFooter() }
+        item { Spacer(Modifier.height(10.dp)) }
     }
 }
 
@@ -1573,6 +1574,7 @@ fun AllToolsScreen(state: AppState) {
                 }
             }
         }
+        item { SiteFooter() }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
@@ -5206,6 +5208,8 @@ fun PremiumScreen(state: AppState) {
             onClose = { buyPack = null },
             onDone = { buyPack = null; reloadRequests() }
         )
+        item { SiteFooter() }
+        item { Spacer(Modifier.height(10.dp)) }
     }
 }
 

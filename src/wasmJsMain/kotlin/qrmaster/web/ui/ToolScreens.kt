@@ -93,6 +93,7 @@ fun ToolPage(
             item { Spacer(Modifier.height(2.dp)) }
             item { PageHeader(icon, title, subtitle) }
             content()
+            item { SiteFooter() }
             item { Spacer(Modifier.height(8.dp)) }
         }
     )

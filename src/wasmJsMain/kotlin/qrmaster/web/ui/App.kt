@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -317,6 +319,78 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.CustomPage -> if (state.customPageId.isNotBlank()) "p/${state.customPageId}" else ""
 }
 
+
+/** SEO: har route ka apna title + description. slugOf ke slug se
+ *  milta hai; App() ka URL-sync effect har navigation par
+ *  setPageMeta() se document.title, meta description, canonical
+ *  aur Open Graph tags isi se update karta hai, taaki Google aur
+ *  share previews ko har page ka sahi parichay mile. */
+private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
+    "" -> "Kitnook — Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook — Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn — all your tools in one place."
+    "all-tools" -> "All 39 Tools — Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
+    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "16 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
+    "image-tools" -> "Image Tools — Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
+    "premium" -> "Kitnook Premium — Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
+    "about" -> "About Kitnook — All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place — fast, free and easy for everyone."
+    "support" -> "Help & Support — Kitnook" to "Get help with Kitnook tools, Premium, wallet and rewards. Send a support ticket and track the reply here."
+    "invite-earn" -> "Invite & Earn — Kitnook" to "Invite friends to Kitnook with your referral link and earn premium days for every friend who joins."
+    "wallet" -> "Wallet — Kitnook" to "Your Kitnook wallet: balance, bonus codes, withdrawals and history in one place."
+    "coins" -> "Coins — Kitnook" to "Your Kitnook coins balance and history."
+    "history" -> "History — Kitnook" to "Your recent activity on Kitnook."
+    "notifications" -> "Notifications — Kitnook" to "Your Kitnook notifications."
+    "settings" -> "Profile & Settings — Kitnook" to "Manage your Kitnook profile and settings."
+    "login" -> "Sign In — Kitnook" to "Sign in to Kitnook to use your wallet, Premium, file sharing and rewards across devices."
+    "qr-generator" -> "QR Code Generator — Free Online Tool | Kitnook" to "Create custom QR codes instantly for links, text and more. Free, no sign-up, and your data stays on your device."
+    "wifi-qr" -> "Wi-Fi QR Code Generator — Kitnook" to "Make a Wi-Fi QR code so guests join your network with one scan — free, no sign-up."
+    "whatsapp-qr" -> "WhatsApp QR Code Generator — Kitnook" to "Create a QR code that opens a WhatsApp chat with your number — free and instant."
+    "instagram-qr" -> "Instagram QR Code Generator — Kitnook" to "Make a QR code for your Instagram profile — free, instant, no sign-up."
+    "telegram-qr" -> "Telegram QR Code Generator — Kitnook" to "Create a QR code for your Telegram username — free and instant."
+    "upi-qr" -> "UPI QR Code Generator — Kitnook" to "Make a UPI payment QR code for your UPI ID — free, instant, works with all UPI apps."
+    "contact-qr" -> "Contact Card QR Generator — Kitnook" to "Turn your contact details into a scannable vCard QR code — free, no sign-up."
+    "qr-scanner" -> "QR Scanner — Free Online Tool | Kitnook" to "Scan and read QR codes with your camera or from an image — free online QR scanner."
+    "barcode-generator" -> "Barcode Generator — Free Online Tool | Kitnook" to "Create barcodes in seconds in popular formats — free online barcode generator, no sign-up."
+    "pdf-editor" -> "PDF Editor — Free Online Tool | Kitnook" to "Edit, annotate and manage PDF files online for free. Files stay on your device — no sign-up."
+    "merge-pdf" -> "Merge PDF — Free Online Tool | Kitnook" to "Combine many PDFs into one file — free online, in seconds. Files stay on your device."
+    "split-pdf" -> "Split PDF — Free Online Tool | Kitnook" to "Split a PDF into separate files — free online tool. Files stay on your device."
+    "compress-pdf" -> "Compress PDF — Free Online Tool | Kitnook" to "Reduce PDF file size without quality loss — free online. Files stay on your device."
+    "rotate-pdf" -> "Rotate PDF — Free Online Tool | Kitnook" to "Rotate PDF pages the right way — free online tool. Files stay on your device."
+    "watermark-pdf" -> "Watermark PDF — Free Online Tool | Kitnook" to "Add a text watermark to PDF pages — free online tool. Files stay on your device."
+    "page-numbers" -> "Add Page Numbers — Free Online Tool | Kitnook" to "Add page numbers to your PDF — free online tool. Files stay on your device."
+    "sign-pdf" -> "Sign PDF — Free Online Tool | Kitnook" to "Sign a PDF with your signature — free online tool. Files stay on your device."
+    "n-up-print" -> "N-Up Print — Free Online Tool | Kitnook" to "Fit 2 or 4 pages on one A4 sheet and save paper — free online tool."
+    "mask-pdf" -> "Mask PDF — Free Online Tool | Kitnook" to "Hide Aadhaar / PAN numbers behind a black box before sharing — free online tool."
+    "organize-pdf" -> "Organize PDF — Free Online Tool | Kitnook" to "Reorder or delete pages in a PDF — free online tool. Files stay on your device."
+    "pdf-metadata" -> "PDF Metadata — Free Online Tool | Kitnook" to "View and edit PDF details like title and author — free online tool."
+    "pdf-to-text" -> "PDF to Text — Free Online Tool | Kitnook" to "Pull the text out of a PDF as a plain .txt file — free online tool."
+    "scan-to-text" -> "Scan to Text (OCR) — Free Online Tool | Kitnook" to "Read printed text from a scanned PDF or photo with OCR — no retyping, free online."
+    "unlock-pdf" -> "Unlock PDF — Free Online Tool | Kitnook" to "Remove the password from a PDF you can open — free online tool."
+    "pdf-to-images" -> "PDF to Images — Free Online Tool | Kitnook" to "Convert PDF pages into PNG or JPG images — free online tool. Files stay on your device."
+    "pdf-to-word" -> "PDF to Word — Free Online Tool | Kitnook" to "Convert a PDF into an editable Word document — free online tool."
+    "images-to-pdf" -> "Image to PDF — Free Online Tool | Kitnook" to "Turn photos into a single PDF — free online tool. Files stay on your device."
+    "scanner" -> "Document Scanner — Free Online Tool | Kitnook" to "Scan documents with your camera and save clean PDFs — free online scanner."
+    "compress-image" -> "Compress Image — Free Online Tool | Kitnook" to "Reduce image size without quality loss — free online image compressor."
+    "image-compress-kb" -> "Compress Image to KB — Kitnook" to "Compress a photo to an exact KB size for online forms — free and instant."
+    "signature-maker" -> "Signature Maker — Free Online Tool | Kitnook" to "Make a clean signature from a photo — free online signature maker."
+    "crop-rotate" -> "Crop & Flip Photo — Free Online Tool | Kitnook" to "Crop, rotate and flip photos online for free."
+    "join-photos" -> "Join Photos — Free Online Tool | Kitnook" to "Combine photos into one image — free online photo joiner."
+    "photo-editor" -> "Photo Editor — Free Online Tool | Kitnook" to "Filters, text and quick edits for your photos — free online photo editor."
+    "photo-watermark" -> "Photo Watermark — Free Online Tool | Kitnook" to "Add your name or logo to photos — free online watermark tool."
+    "remove-background" -> "Remove Background — Free Online Tool | Kitnook" to "Remove a photo background in one tap — free online BG remover."
+    "passport-photo" -> "Passport Photo Maker — Free Online Tool | Kitnook" to "Make passport-size photos at home with the right size and background — free."
+    "resize-image" -> "Resize Image — Free Online Tool | Kitnook" to "Resize photos to exact pixels or inches — free online image resizer."
+    "age-calculator" -> "Age Calculator — Free Online Tool | Kitnook" to "Find your exact age in years, months and days in seconds — free."
+    "bmi-calculator" -> "BMI Calculator — Free Online Tool | Kitnook" to "Check your Body Mass Index instantly — free online BMI calculator."
+    "unit-converter" -> "Unit Converter — Free Online Tool | Kitnook" to "Convert between different units — length, weight, temperature and more, free."
+    "currency-converter" -> "Currency Converter — Free Online Tool | Kitnook" to "Convert one currency to another with live exchange rates — free."
+    "percent-calculator" -> "Percentage Calculator — Free Online Tool | Kitnook" to "Calculate percentages in one tap — free online percentage calculator."
+    "file-share" -> "File Share — Send Files up to 5 GB Free | Kitnook" to "Send any file up to 5 GB free (10 GB Premium) with a link + QR code. Files auto-delete in 7 days."
+    "zip-extract" -> "ZIP Extractor — Free Online Tool | Kitnook" to "Open a ZIP and download the files inside — right in your browser, free."
+    "spin-earn" -> "Spin & Earn — Kitnook" to "Spin the wheel and win daily rewards on Kitnook."
+    "tasks" -> "Tasks & Earn — Kitnook" to "Complete simple tasks and earn rewards in your Kitnook wallet."
+    "bonus-code" -> "Bonus Code — Kitnook" to "Redeem a bonus code for rewards in your Kitnook wallet."
+    else -> "Kitnook — Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook — Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn — all your tools in one place."
+}
+
 private fun applySlug(state: AppState, rawHash: String): Boolean {
     // Public share links /s/<id>: share ids are case-sensitive, so this
     // route is matched BEFORE the slug is lowercased below.
@@ -433,6 +507,11 @@ fun downloadAppAction(state: AppState) {
     }
 }
 
+/** Shell ke neeche har screen ko AppState dene ka local — taaki
+ *  shared hisse (jaise page-end ka static SiteFooter) bina har
+ *  signature badle state use kar saken. */
+val LocalAppState = compositionLocalOf<AppState?> { null }
+
 @Composable
 fun App() {
     val state = remember { AppState() }
@@ -498,6 +577,11 @@ fun App() {
                 window.history.pushState(null, "", url)
             }
         } catch (e: Exception) { }
+        try {
+            val meta = pageMetaFor(slug)
+            setPageMeta(meta.first, meta.second,
+                "https://kitnook.xyz" + if (slug.isEmpty()) "/" else "/$slug")
+        } catch (e: Exception) { }
     }
     DisposableEffect(Unit) {
         val listener: (org.w3c.dom.events.Event) -> Unit = {
@@ -516,10 +600,10 @@ fun App() {
                     // saaf maintenance page — sidebar/content kuch nahi.
                     if (state.featureCfg?.webMaintenanceMode == true) {
                         MaintenanceScreen(state)
-                    } else if (maxWidth >= 760.dp) {
-                        DesktopShell(state)
                     } else {
-                        MobileShell(state)
+                        CompositionLocalProvider(LocalAppState provides state) {
+                            if (maxWidth >= 760.dp) DesktopShell(state) else MobileShell(state)
+                        }
                     }
                 }
                 // Toast
@@ -552,7 +636,10 @@ fun DesktopShell(state: AppState) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScreenContent(state)
         }
-        SiteFooter(state)
+        // NOTE: yahan koi footer NAHI hai — bada footer har page ke
+        // scroll ke AAKHIR me static aata hai (SiteFooter() screens ke
+        // andar). Shell me footer rakhne se woh screen par chipak
+        // jata tha aur content ko dhak deta tha (Ayan ki shikayat).
     }
 }
 
@@ -929,9 +1016,10 @@ fun MegaPanel(state: AppState, onClose: () -> Unit) {
 /** Big navy footer (approved design) — brand + link columns, Kitnook
  *  only: no personal data anywhere. */
 @Composable
-fun SiteFooter(state: AppState) {
+fun SiteFooter() {
+    val state = LocalAppState.current ?: return
     Column(
-        Modifier.fillMaxWidth().background(NavyFooter)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(NavyFooter)
             .padding(horizontal = 22.dp, vertical = 16.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
@@ -944,11 +1032,6 @@ fun SiteFooter(state: AppState) {
                 Spacer(Modifier.height(9.dp))
                 Text(
                     "Kitnook is your all-in-one online toolbox — PDF, photo, QR, calculators and file sharing in one place, built to be fast and easy for everyone.",
-                    color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
-                )
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    "Most tools work right on your device, free and without sign-up. Premium adds bigger file sharing, more daily spins and free credits.",
                     color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
                 )
                 Spacer(Modifier.height(8.dp))

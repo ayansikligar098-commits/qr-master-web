@@ -203,6 +203,9 @@ fun FileShareScreen(state: AppState) {
             FileShareContent(state)
         }
         Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(20.dp))
+        SiteFooter()
+        Spacer(Modifier.height(4.dp))
     }
 }
 
