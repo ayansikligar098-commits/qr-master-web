@@ -279,7 +279,6 @@ private suspend fun ensureEditorLibs(): String? {
     return if (status == "ready") null else "The PDF engine is still loading. Try again in a moment."
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun EditorHeaderButtons(onOpenNew: () -> Unit, onDownload: () -> Unit, busy: Boolean) {
     OutlinedButton(onClick = onOpenNew) { Text("Open PDF", fontSize = 13.sp) }
@@ -292,6 +291,7 @@ fun EditorHeaderButtons(onOpenNew: () -> Unit, onDownload: () -> Unit, busy: Boo
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PdfEditorScreen(state: AppState) {
     val scope = rememberCoroutineScope()
