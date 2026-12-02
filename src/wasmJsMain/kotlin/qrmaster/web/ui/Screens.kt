@@ -428,6 +428,7 @@ fun ScreenContent(state: AppState) {
         Screen.FileShare -> FileShareScreen(state)
         Screen.ZipExtract -> ZipExtractScreen(state)
         Screen.VerifySignature -> VerifySignatureScreen(state)
+        Screen.XGiftChecker -> XGiftCheckerScreen(state)
         Screen.ShareDownload -> ShareDownloadScreen(state)
         Screen.CustomPage -> CustomPageScreen(state)
     }
@@ -1133,7 +1134,8 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF6D28D9), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },
-        ToolCardDef("ZIP Extract", "", "More", IconKind.FileText, Color(0xFF0F766E), desc = "Open a ZIP and download the files inside — right in your browser") { it.navigate(Screen.ZipExtract) }
+        ToolCardDef("ZIP Extract", "", "More", IconKind.FileText, Color(0xFF0F766E), desc = "Open a ZIP and download the files inside — right in your browser") { it.navigate(Screen.ZipExtract) },
+        ToolCardDef("X Gift Checker", "", "More", IconKind.Gift, Color(0xFF111827), desc = "Check if an X (Twitter) account can receive a Premium gift") { it.navigate(Screen.XGiftChecker) }
     )
 fun earnCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Tasks & Earn", "", "More", IconKind.Task, Color(0xFFD97706), desc = "Complete tasks and earn rewards") { it.navigate(Screen.Tasks) },

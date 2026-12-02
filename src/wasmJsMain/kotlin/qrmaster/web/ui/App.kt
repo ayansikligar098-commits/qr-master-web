@@ -73,7 +73,7 @@ enum class Screen {
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
     AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc,
     Bonus, Invite, History, Notifications, Support, About,
-    FileShare, ShareDownload, CustomPage, ZipExtract, VerifySignature
+    FileShare, ShareDownload, CustomPage, ZipExtract, VerifySignature, XGiftChecker
 }
 
 data class QrPreset(val typeLabel: String, val fieldLabel: String, val initialContent: String)
@@ -311,6 +311,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.FileShare -> "file-share"
     Screen.ZipExtract -> "zip-extract"
     Screen.VerifySignature -> "verify-signature"
+    Screen.XGiftChecker -> "x-gift-checker"
     Screen.ShareDownload -> if (state.shareId.isNotBlank()) "s/${state.shareId}" else ""
     Screen.CustomPage -> if (state.customPageId.isNotBlank()) "p/${state.customPageId}" else ""
 }
@@ -340,6 +341,10 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "upi-qr" -> state.openQr(QrPreset("UPI Payment", "UPI ID", "upi://pay?pa=&pn="))
         "contact-qr" -> state.openQr(QrPreset("Contact Card", "Contact Details", "BEGIN:VCARD\nVERSION:3.0\nFN:\nTEL:\nEND:VCARD"))
         "pdf-converter" -> state.openPdf("PDF Converter")
+        // Alias: the All Tools category for this hub is "PDF Tools", so
+        // the natural slug must open it too (a mistyped slug otherwise
+        // falls back to Home silently). Added 2 Dec 2026.
+        "pdf-tools" -> state.openPdf("PDF Converter")
         "merge-pdf" -> state.openPdf("Merge PDF")
         "split-pdf" -> state.openPdf("Split PDF")
         "rotate-pdf" -> state.openPdf("Rotate PDF")
@@ -405,6 +410,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "file-share" -> state.navigate(Screen.FileShare)
         "zip-extract" -> state.navigate(Screen.ZipExtract)
         "verify-signature" -> state.navigate(Screen.VerifySignature)
+        "x-gift-checker" -> state.navigate(Screen.XGiftChecker)
         else -> return false
     }
     return true
