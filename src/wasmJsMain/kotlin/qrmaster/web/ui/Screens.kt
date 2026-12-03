@@ -2547,25 +2547,36 @@ fun PdfConverterScreen(state: AppState) {
                                                     var anchorX = sx0; var anchorY = sy0
                                                     var grabDx = 0f; var grabDy = 0f
                                                     var startBox: List<Float>? = null
-                                                    // Dustbin chip on the selected box:
-                                                    // the overlay draws it with this
-                                                    // same geometry (display px ->
-                                                    // page points here). Tested FIRST
-                                                    // so it wins over the corner
-                                                    // handle and the box interior.
+                                                    // Dustbin chip: centred just above
+                                                    // the selected box's top edge (7px
+                                                    // gap), still attached to the box
+                                                    // where the masking happens. The
+                                                    // old spot (inside the top-right
+                                                    // corner) overlapped the right
+                                                    // resize handles and swallowed
+                                                    // their grabs. If the box sits at
+                                                    // the very top of the page the
+                                                    // chip falls back inside the top
+                                                    // edge instead of clipping. The
+                                                    // overlay draws it with this same
+                                                    // geometry (display px -> page
+                                                    // points here). Corner handles are
+                                                    // tested BEFORE the chip, so a
+                                                    // grab exactly on a corner is
+                                                    // always a resize — this also
+                                                    // covers very narrow boxes where
+                                                    // the centred chip could otherwise
+                                                    // touch a corner's hit square.
                                                     var chipCxP = 0f; var chipCyP = 0f
                                                     if (sel0 != null) {
                                                         val b = list0[sel0]
-                                                        val chipCxD = ((b[0] + b[2]) * dispW / maskPageW - 25f)
+                                                        val chipCxD = ((b[0] + b[2] / 2f) * dispW / maskPageW)
                                                             .coerceIn(17f, dispW - 17f)
-                                                        val chipCyD = (b[1] * dispH / maskPageH + 21f)
-                                                            .coerceIn(17f, dispH - 17f)
+                                                        val chipAboveD = b[1] * dispH / maskPageH - 7f - 15f
+                                                        val chipCyD = if (chipAboveD >= 17f) chipAboveD
+                                                            else (b[1] * dispH / maskPageH + 21f).coerceIn(17f, dispH - 17f)
                                                         chipCxP = chipCxD * maskPageW / dispW
                                                         chipCyP = chipCyD * maskPageH / dispH
-                                                        if (abs(sx0 - chipCxP) <= 20f * maskPageW / dispW &&
-                                                            abs(sy0 - chipCyP) <= 20f * maskPageH / dispH) {
-                                                            mode = "delete"; dragIdx = sel0; startBox = b
-                                                        }
                                                     }
                                                     if (sel0 != null && mode == "draw") {
                                                         val b = list0[sel0]
@@ -2581,6 +2592,13 @@ fun PdfConverterScreen(state: AppState) {
                                                             // Fixed anchor = opposite corner.
                                                             anchorX = if (hc == 0 || hc == 2) b[0] + b[2] else b[0]
                                                             anchorY = if (hc == 0 || hc == 1) b[1] + b[3] else b[1]
+                                                        }
+                                                    }
+                                                    if (sel0 != null && mode == "draw") {
+                                                        val b = list0[sel0]
+                                                        if (abs(sx0 - chipCxP) <= 20f * maskPageW / dispW &&
+                                                            abs(sy0 - chipCyP) <= 20f * maskPageH / dispH) {
+                                                            mode = "delete"; dragIdx = sel0; startBox = b
                                                         }
                                                     }
                                                     if (mode == "draw") {
@@ -2800,23 +2818,25 @@ fun PdfConverterScreen(state: AppState) {
                                                         size = Size(hs * 2, hs * 2),
                                                         style = Stroke(width = 2.5f))
                                                 }
-                                                // Dustbin button ON the box itself —
-                                                // delete lives where the masking
-                                                // happens, next to the resize
-                                                // handles. A small white chip
-                                                // tucked inside the top-right
-                                                // corner, clear of the corner
-                                                // handle, clamped so it always
-                                                // stays on the page even when the
-                                                // box touches the page edge. The
-                                                // pointer handler hit-tests it
-                                                // with this same geometry; a tap
-                                                // on it deletes this box.
+                                                // Dustbin button attached to the
+                                                // selected box — delete lives where
+                                                // the masking happens. A small
+                                                // white chip centred just above
+                                                // the top edge (7px gap), clear of
+                                                // every corner handle; if the box
+                                                // sits at the very top of the page
+                                                // the chip falls back inside the
+                                                // top edge instead of clipping.
+                                                // The pointer handler hit-tests
+                                                // it with this same geometry; a
+                                                // tap on it deletes this box.
                                                 val chipR = 15f
-                                                val chipCx = ((b[0] + b[2]) * sx - chipR - 10f)
+                                                val chipCx = ((b[0] + b[2] / 2f) * sx)
                                                     .coerceIn(chipR + 2f, size.width - chipR - 2f)
-                                                val chipCy = (b[1] * sy + chipR + 6f)
-                                                    .coerceIn(chipR + 2f, size.height - chipR - 2f)
+                                                val chipAbove = b[1] * sy - 7f - chipR
+                                                val chipCy = if (chipAbove >= chipR + 2f) chipAbove
+                                                    else (b[1] * sy + chipR + 6f)
+                                                        .coerceIn(chipR + 2f, size.height - chipR - 2f)
                                                 val chipC = Offset(chipCx, chipCy)
                                                 val ink = Color(0xFFDC2626)
                                                 drawCircle(Color.White, radius = chipR, center = chipC)
@@ -2855,7 +2875,7 @@ fun PdfConverterScreen(state: AppState) {
                                     if (maskDragRect != null) "Release to set the box."
                                     else if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
                                     else if (totalBoxes == 0) "Drag across the text to hide — or tap one corner, then tap the opposite corner."
-                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it, tap the dustbin on a selected box to delete it. Undo (above) takes back your last change.",
+                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it, tap the dustbin above a selected box to delete it. Undo (above) takes back your last change.",
                                     fontSize = 12.sp, color = MutedText
                                 )
                             } else {
