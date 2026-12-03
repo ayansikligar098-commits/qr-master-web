@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261203o" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261203p" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -921,8 +921,9 @@ function qmProtectPdfBytes(inputBytes, password) {
                     return;
                 }
                 if (op === 'count') {
-                    var doc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
-                    qmSetAsync(key, { ok: true, pages: doc.getPageCount() });
+                    var cbytes = qmB64ToBytes(args.pdf);
+                    var doc = await PDFDocument.load(cbytes, { ignoreEncryption: true });
+                    qmSetAsync(key, { ok: true, pages: doc.getPageCount(), encrypted: /\/Encrypt\s+\d+\s+\d+\s+R/.test(qmLatin1Str(cbytes)) });
                 } else if (op === 'merge') {
                     var out = await PDFDocument.create();
                     for (var i = 0; i < args.pdfs.length; i++) {
@@ -4897,7 +4898,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261203o"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261203p"></script>
 </head>
 <body>
 <div id="qm-app"></div>

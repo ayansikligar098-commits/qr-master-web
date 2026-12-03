@@ -2039,6 +2039,9 @@ fun PdfConverterScreen(state: AppState) {
     var pageImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var pageBitmaps by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
     var pageCount by remember { mutableStateOf<Int?>(null) }
+    // True when the loaded PDF is password-locked (has an /Encrypt entry):
+    // most tools cannot work on it until it is unlocked.
+    var pdfLocked by remember { mutableStateOf(false) }
     // Watermark tool state
     var wmText by remember { mutableStateOf("") }
     var wmOpacity by remember { mutableStateOf(0.16f) }
@@ -2132,7 +2135,7 @@ fun PdfConverterScreen(state: AppState) {
         unlockPassword = ""
         protectPassword = ""
         protectConfirm = ""
-        resultB64 = null; pageImages = emptyList(); pageCount = null
+        resultB64 = null; pageImages = emptyList(); pageCount = null; pdfLocked = false
         resultMime = "application/pdf"
         resultText = null
         statusText = null; errorText = null
@@ -2181,11 +2184,15 @@ fun PdfConverterScreen(state: AppState) {
             if (ensurePdfLibsReady() != null) return@launch
             val b64 = loadFileBase64(f.id) ?: return@launch
             val res = pdfCall("count", "{\"pdf\":\"$b64\"}", 60_000)
-            if (res != null && res.asyncOk()) pageCount = res.asyncStr("pages").toIntOrNull()
+            if (res != null && res.asyncOk()) {
+                pageCount = res.asyncStr("pages").toIntOrNull()
+                pdfLocked = res.asyncStr("encrypted") == "true"
+            }
         }
     }
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
         pageCount = null
+        pdfLocked = false
         if (selectedTool != "Images to PDF" && files.isNotEmpty()) loadFirstPdfCount()
     }
     // Organize PDF: a newly loaded file starts in its natural page order.
@@ -2280,6 +2287,12 @@ fun PdfConverterScreen(state: AppState) {
                     ) { newFiles -> files = if (multi) newFiles else newFiles.take(1) }
                     if (pageCount != null && selectedTool != "Images to PDF") {
                         Text("This PDF has $pageCount page(s).", fontSize = 12.5.sp, color = MutedText)
+                    }
+                    if (pdfLocked && selectedTool != "Unlock PDF" && selectedTool != "Protect PDF" && selectedTool != "Images to PDF") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("This PDF is locked — unlock it first, then use this tool.", fontSize = 12.5.sp, color = Color(0xFF991B1B))
+                            TextButton(onClick = { selectedTool = "Unlock PDF" }) { Text("Open Unlock PDF", fontSize = 12.5.sp) }
+                        }
                     }
                     when (selectedTool) {
                         "Split PDF" -> {
