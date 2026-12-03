@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -389,6 +391,8 @@ fun PdfEditorScreen(state: AppState) {
     var previewScale by remember { mutableStateOf(2.0) }
     var vpSize by remember { mutableStateOf(IntSize.Zero) } // measured page-viewport size, px
     val vScroll = rememberScrollState() // hoisted: page switches scroll back to the top
+    val hScroll = rememberScrollState() // page viewport ki dayein-baayein scroll (zoom par)
+    var vpContentSize by remember { mutableStateOf(IntSize.Zero) } // render hue page + padding ka naap, px (canvas scrollbar ke liye)
     var propsOpen by remember { mutableStateOf(false) } // Properties panel: on demand (selection / toggle), never permanent
     var railOpen by remember { mutableStateOf(true) } // thumbnails rail: toggleable from the bottom bar
     var railInitDone by remember { mutableStateOf(false) } // narrow screen par rail band se shuru hota hai (neeche LaunchedEffect)
@@ -839,13 +843,13 @@ fun PdfEditorScreen(state: AppState) {
     }
 
     val propsPanel: @Composable () -> Unit = {
+        val propsListState = rememberLazyListState()
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxWidth().padding(14.dp),
+            state = propsListState,
+            modifier = Modifier.fillMaxSize().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                Text("Properties", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = NavyText)
-            }
             val sel = selected
             if (sel == null) {
                 item {
@@ -1098,9 +1102,11 @@ fun PdfEditorScreen(state: AppState) {
                 }
             }
             item {
-                Text("Note: to change text that's already inside the PDF, use Edit Text in the Edit tab — tap the words and type the replacement; the old text is removed from the file itself. Text on scanned/image pages has no text layer and can't be edited that way. Redaction covers content with an opaque box.",
+                Text("Note: to change text that's already inside the PDF, use Edit Text in the tool rail — tap the words and type the replacement; the old text is removed from the file itself. Text on scanned/image pages has no text layer and can't be edited that way. Redaction covers content with an opaque box.",
                     fontSize = 11.5.sp, color = MutedText)
             }
+        }
+        SlimVScrollbarList(propsListState, Modifier.align(Alignment.CenterEnd))
         }
     }
 
@@ -1677,9 +1683,9 @@ fun PdfEditorScreen(state: AppState) {
                             Text("All Tools › PDF Tools › PDF Editor — edits are burned into the real PDF on download.",
                                 fontSize = 12.5.sp, color = MutedText)
                         }
-                        if (pages.isNotEmpty() && !stackedHeader) {
-                            EditorHeaderButtons(openNewPdf, { download() }, busy)
-                        }
+                        // Open / Download ab workspace ke TOP BAR me
+                        // hain (redesign, 3 Dec 2026) — yahan dohra
+                        // button nahi.
                     }
                 }
                 if (pages.isNotEmpty() && stackedHeader) {
@@ -1779,6 +1785,290 @@ fun PdfEditorScreen(state: AppState) {
                   // there permanently, eating 300 dp of page width.
                   if (selectedId != null) propsOpen = true
               }
+              // ── LAYOUT REDESIGN (Ayan, 3 Dec 2026) ──
+              // Professional editor ki tarah: upar TOP BAR (page
+              // nav + zoom pill + Undo/Redo + Open + Download),
+              // badi screen par baayein TOOL RAIL (har tool icon +
+              // naam ke saath), beech me bada page, aur tool chunne
+              // par uske options DAayein SIDE PANEL me — page ke
+              // upar bheed nahi. Chhoti screen par wahi tools
+              // neeche ek saaf rail me, zoom top bar me, panel
+              // overlay bankar khulta hai. Saare scroll wale hisso
+              // par patli Kitnook-blue custom scrollbar — moti
+              // browser wali nahi, gayab bhi nahi.
+              val signContent: @Composable () -> Unit = {
+    var curStroke by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    var typedName by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp))
+                .background(Color.White)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            var down = awaitPointerEvent()
+    while (down.type != PointerEventType.Press) down = awaitPointerEvent()
+                            val c0 = down.changes.firstOrNull() ?: continue
+                            curStroke = listOf((c0.position.x / size.width) to (c0.position.y / size.height))
+                            var done = false
+                            while (!done) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull() ?: break
+                                when (ev.type) {
+                                    PointerEventType.Move -> curStroke = curStroke + ((ch.position.x / size.width) to (ch.position.y / size.height))
+                                    PointerEventType.Release -> { done = true; if (curStroke.size > 1) sigStrokes = sigStrokes + listOf(curStroke); curStroke = emptyList() }
+                                    else -> {}
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val col = Color(0xFF1E3A8A)
+                (sigStrokes + if (curStroke.isNotEmpty()) listOf(curStroke) else emptyList()).forEach { stroke ->
+                    for (i in 0 until stroke.size - 1) {
+                        drawLine(col,
+                            Offset(stroke[i].first * size.width, stroke[i].second * size.height),
+                            Offset(stroke[i + 1].first * size.width, stroke[i + 1].second * size.height),
+                            strokeWidth = 2.4.dp.toPx())
+                    }
+                }
+            }
+            if (sigStrokes.isEmpty() && curStroke.isEmpty()) {
+                Text("Draw your signature here", color = MutedText, fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.Center))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            EdToolBtn("Clear", false, enabled = sigStrokes.isNotEmpty()) { sigStrokes = emptyList() }
+            EdToolBtn("Save Signature", false, enabled = sigStrokes.isNotEmpty()) {
+                savedSigs = savedSigs + listOf(sigStrokes); persistSigs()
+                state.toast("Signature saved on this device")
+            }
+            EdToolBtn("Place on Page", false, enabled = sigStrokes.isNotEmpty()) { placeSignature(sigStrokes) }
+            EdToolBtn("Add Text", false) { tab = EdTab.Edit; tool = EdTool.Text }
+            EdToolBtn("Today's Date", false) {
+                val parts = todayIst().split("-")
+                val months = listOf("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")
+                val label = if (parts.size == 3) "${parts[2].toIntOrNull() ?: parts[2]} ${months.getOrElse((parts[1].toIntOrNull() ?: 1) - 1) { "" }} ${parts[0]}" else todayIst()
+                addTextAt(60f, 60f, label)
+            }
+        }
+        if (savedSigs.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved:", fontSize = 12.sp, color = MutedText)
+                savedSigs.forEachIndexed { si, sig ->
+                    Box(Modifier.width(110.dp).height(44.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .clickable { placeSignature(sig) }) {
+                        Canvas(Modifier.fillMaxSize().padding(4.dp)) {
+                            val col = Color(0xFF1E3A8A)
+                            sig.forEach { stroke ->
+                                for (i in 0 until stroke.size - 1) {
+                                    drawLine(col,
+                                        Offset(stroke[i].first * size.width, stroke[i].second * size.height),
+                                        Offset(stroke[i + 1].first * size.width, stroke[i + 1].second * size.height),
+                                        strokeWidth = 1.6.dp.toPx())
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = { savedSigs = savedSigs.filterIndexed { i, _ -> i != si }; persistSigs() }) {
+                        Text("✕", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        // Type-a-signature: the name becomes a
+        // placeable signature in a script style —
+        // no drawing needed.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            OutlinedTextField(value = typedName, onValueChange = { typedName = it },
+                label = { Text("Or type your name") }, singleLine = true,
+                shape = RoundedCornerShape(10.dp), modifier = Modifier.width(230.dp))
+            EdToolBtn("Place Typed Signature", false, enabled = typedName.isNotBlank()) {
+                val name = typedName.trim()
+                val (tw, th) = edTextBox(name, 30f)
+                addObject(EdObj(nextId++, "text",
+                    x = pageDims.first * 0.5f, y = pageDims.second * 0.62f, w = tw, h = th,
+                    text = name, fontSize = 30f, color = 0xFF1E3A8A, fontFamily = "script"))
+                statusText = "Signature placed — drag it onto the signature line, rotate it with the round handle if needed."
+            }
+        }
+    }
+              }
+              val organizeContent: @Composable () -> Unit = {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        EdToolBtn("Add Blank Page", false) {
+            snapshot()
+            pages = pages.toMutableList().also { it.add(current + 1, EdPageState(srcIndex = -1)) }
+            afterStructureChange(current + 1)
+        }
+        EdToolBtn("Duplicate Page", false) {
+            val p = page
+            if (p != null) {
+                snapshot()
+                pages = pages.toMutableList().also { it.add(current + 1, p.copy(objects = p.objects.map { o -> o.copy() })) }
+                afterStructureChange(current + 1)
+            }
+        }
+        EdToolBtn("Move Earlier", false, enabled = current > 0) {
+            snapshot()
+            pages = pages.toMutableList().also { val t = it[current - 1]; it[current - 1] = it[current]; it[current] = t }
+            afterStructureChange(current - 1)
+        }
+        EdToolBtn("Move Later", false, enabled = current < pages.size - 1) {
+            snapshot()
+            pages = pages.toMutableList().also { val t = it[current + 1]; it[current + 1] = it[current]; it[current] = t }
+            afterStructureChange(current + 1)
+        }
+        EdToolBtn("Delete Page", false, enabled = pages.size > 1) {
+            snapshot()
+            pages = pages.filterIndexed { i, _ -> i != current }
+            afterStructureChange(min(current, pages.size - 1))
+        }
+        EdToolBtn("Add Pages from PDF", false) { addPagesFlow() }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 8.dp)) {
+        OutlinedTextField(
+            value = extractRange,
+            onValueChange = { extractRange = it },
+            label = { Text("Pages to extract, e.g. 1-3, 5") },
+            singleLine = true, shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        EdToolBtn("Extract to New PDF", false) { extractFlow() }
+    }
+    Text("Reorder with the ↑ ↓ buttons under each thumbnail, or select a page and use Move Earlier / Move Later. Page order applies on download.",
+        fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
+              }
+              val formContent: @Composable () -> Unit = {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Fill this PDF's form fields below. The values are written into the file and flattened when you tap Download PDF, so they print and display everywhere.",
+            fontSize = 12.sp, color = MutedText)
+        formFields.forEach { f ->
+            when (f.type) {
+                "text" -> OutlinedTextField(
+                    value = f.value,
+                    onValueChange = { v ->
+                        formFields = formFields.map { if (it.name == f.name) it.copy(value = v) else it }
+                    },
+                    label = { Text(f.name) }, singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                "checkbox" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = f.value == "true",
+                        onCheckedChange = { c ->
+                            formFields = formFields.map {
+                                if (it.name == f.name) it.copy(value = if (c) "true" else "false") else it
+                            }
+                        }
+                    )
+                    Text(f.name, fontSize = 13.sp, color = NavyText)
+                }
+                "radio", "dropdown" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(f.name, fontSize = 12.5.sp, color = MutedText, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        f.options.forEach { opt ->
+                            FilterChip(
+                                selected = f.value == opt,
+                                onClick = {
+                                    formFields = formFields.map {
+                                        if (it.name == f.name) it.copy(value = opt) else it
+                                    }
+                                },
+                                label = { Text(opt, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PurplePrimary,
+                                    selectedLabelColor = Color.White)
+                            )
+                        }
+                    }
+                }
+                else -> Text("${f.name} — this field type can't be filled here.",
+                    fontSize = 12.sp, color = MutedText)
+            }
+        }
+    }
+              }
+              val wmContent: @Composable () -> Unit = {
+                  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                      OutlinedTextField(value = wmText, onValueChange = { wmText = it },
+                          label = { Text("Watermark (all pages)") }, singleLine = true,
+                          shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth())
+                      Text("Opacity ${(wmOpacity * 100).toInt()}%", fontSize = 11.5.sp, color = MutedText)
+                      Slider(value = wmOpacity, onValueChange = { wmOpacity = it }, valueRange = 0.05f..0.5f)
+                      Text("The watermark appears on every page of the downloaded PDF.",
+                          fontSize = 11.5.sp, color = MutedText)
+                  }
+              }
+              // Panel ka chunaav: mode wale panel pehle, phir
+              // Watermark, phir Properties (selection par khud
+              // khulta hai), phir tool ki salah (Edit Text /
+              // Eraser). Koi panel nahi to page ko poori chaudi.
+              val panelTitle: String? = when {
+                  tab == EdTab.Sign -> "Signature"
+                  tab == EdTab.Organize -> "Organize Pages"
+                  tab == EdTab.Form -> "Fill Form"
+                  wmPanel -> "Watermark"
+                  propsOpen -> "Properties"
+                  tool == EdTool.EditText -> "Edit Text"
+                  tool == EdTool.Eraser -> "Eraser"
+                  else -> null
+              }
+              val closePanel: () -> Unit = {
+                  tab = EdTab.Edit; wmPanel = false; propsOpen = false
+                  if (tool == EdTool.EditText || tool == EdTool.Eraser) tool = EdTool.Select
+              }
+              val panelBody: @Composable () -> Unit = {
+                  when {
+                      tab == EdTab.Sign -> signContent()
+                      tab == EdTab.Organize -> organizeContent()
+                      tab == EdTab.Form -> formContent()
+                      wmPanel -> wmContent()
+                      propsOpen -> propsPanel()
+                      tool == EdTool.EditText -> Text(
+                          textPageNote[current]
+                              ?: if (textRunsBusy) "Reading this page's text…"
+                              else "Tap any outlined text on the page to change it — the old text is removed from the PDF itself and your new text takes its place, in the same size and colour.",
+                          fontSize = 12.5.sp, color = MutedText)
+                      tool == EdTool.Eraser -> Text(
+                          "Eraser: click or drag over drawings and highlights to remove them.",
+                          fontSize = 12.5.sp, color = MutedText)
+                      else -> propsPanel()
+                  }
+              }
+              // Panel ka khaana (badi screen): sirli + band karne
+              // ka button; Properties apni list khud scroll karti
+              // hai, baaki EdPanelScroll (patli scrollbar ke saath).
+              val panelCard: @Composable (String) -> Unit = { title ->
+                  WhiteCard(Modifier.width(300.dp).fillMaxHeight()) {
+                      Column(Modifier.fillMaxSize().padding(12.dp)) {
+                          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                              Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                              Spacer(Modifier.weight(1f))
+                              TextButton(onClick = closePanel) { Text("Close ✕", fontSize = 12.5.sp) }
+                          }
+                          Spacer(Modifier.height(6.dp))
+                          if (title == "Properties") Box(Modifier.weight(1f).fillMaxWidth()) { propsPanel() }
+                          else EdPanelScroll(Modifier.weight(1f).fillMaxWidth()) { panelBody() }
+                      }
+                  }
+              }
               Box(Modifier.fillMaxSize()) {
               Column(Modifier.fillMaxSize()) {
                 // ── workspace toolbar (full width) ──
@@ -1795,444 +2085,6 @@ fun PdfEditorScreen(state: AppState) {
                         }
                         Spacer(Modifier.height(8.dp))
                     }
-                    // tabs (Fill Form appears only when the open PDF
-                    // actually has fillable form fields)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        val tabList = listOf(
-                            EdTab.Edit to "Edit & Annotate",
-                            EdTab.Sign to "Fill & Sign",
-                            EdTab.Organize to "Organize Pages"
-                        ) + if (formFields.isNotEmpty())
-                            listOf(EdTab.Form to "Fill Form (${formFields.size})") else emptyList()
-                        tabList.forEach { (t, label) ->
-                            FilterChip(selected = tab == t, onClick = { tab = t },
-                                label = { Text(label, fontSize = 12.5.sp, maxLines = 1) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White))
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // tool rows per tab
-                    when (tab) {
-                        EdTab.Edit -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                EdToolBtn("Edit Text", tool == EdTool.EditText) { tool = EdTool.EditText }
-                                EdToolBtn("Add Text", tool == EdTool.Text) { tool = EdTool.Text }
-                                EdToolBtn("Draw", tool == EdTool.Draw) { tool = EdTool.Draw }
-                                Box {
-                                    var markOpen by remember { mutableStateOf(false) }
-                                    EdToolBtn("Highlight ▾", tool == EdTool.Highlight || tool == EdTool.Underline ||
-                                        tool == EdTool.Strike || tool == EdTool.Squiggle) { markOpen = true }
-                                    DropdownMenu(expanded = markOpen, onDismissRequest = { markOpen = false }) {
-                                        DropdownMenuItem(text = { Text("Highlight") }, onClick = { tool = EdTool.Highlight; markOpen = false })
-                                        DropdownMenuItem(text = { Text("Underline") }, onClick = { tool = EdTool.Underline; markOpen = false })
-                                        DropdownMenuItem(text = { Text("Strikethrough") }, onClick = { tool = EdTool.Strike; markOpen = false })
-                                        DropdownMenuItem(text = { Text("Squiggle") }, onClick = { tool = EdTool.Squiggle; markOpen = false })
-                                    }
-                                }
-                                Box {
-                                    var shapeOpen by remember { mutableStateOf(false) }
-                                    EdToolBtn("Shape ▾", tool == EdTool.Rect || tool == EdTool.Ellipse || tool == EdTool.Line ||
-                                        tool == EdTool.Check || tool == EdTool.Cross || tool == EdTool.Arrow) { shapeOpen = true }
-                                    DropdownMenu(expanded = shapeOpen, onDismissRequest = { shapeOpen = false }) {
-                                        DropdownMenuItem(text = { Text("Rectangle") }, onClick = { tool = EdTool.Rect; shapeOpen = false })
-                                        DropdownMenuItem(text = { Text("Ellipse") }, onClick = { tool = EdTool.Ellipse; shapeOpen = false })
-                                        DropdownMenuItem(text = { Text("Line") }, onClick = { tool = EdTool.Line; shapeOpen = false })
-                                        DropdownMenuItem(text = { Text("Checkmark") }, onClick = { tool = EdTool.Check; shapeOpen = false })
-                                        DropdownMenuItem(text = { Text("Cross") }, onClick = { tool = EdTool.Cross; shapeOpen = false })
-                                        DropdownMenuItem(text = { Text("Arrow") }, onClick = { tool = EdTool.Arrow; shapeOpen = false })
-                                    }
-                                }
-                                EdToolBtn("Redact", tool == EdTool.Redact) { tool = EdTool.Redact }
-                                EdToolBtn("Eraser", tool == EdTool.Eraser) { tool = EdTool.Eraser }
-                                EdToolBtn("Add Image", false) { addImageFlow() }
-                                EdToolBtn("Watermark", wmPanel) { wmPanel = !wmPanel }
-                                EdToolBtn("Crop", tool == EdTool.Crop) { tool = EdTool.Crop }
-                                EdToolBtn("Rotate", false) { rotateCurrentPage(90) }
-                                EdToolBtn("↩ Undo", false, enabled = undoStack.isNotEmpty()) { undo() }
-                                EdToolBtn("↪ Redo", false, enabled = redoStack.isNotEmpty()) { redo() }
-                            }
-                            if (tool == EdTool.Eraser) {
-                                Text("Eraser: click or drag over drawings and highlights to remove them.",
-                                    fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
-                            }
-                            if (tool == EdTool.EditText) {
-                                Text(textPageNote[current]
-                                    ?: if (textRunsBusy) "Reading this page's text…"
-                                    else if (narrowVp) "Tap any outlined text on the page to change it."
-                                    else "Tap any outlined text on the page to change it — the old text is removed from the PDF itself and your new text takes its place, in the same size and colour.",
-                                    fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
-                            }
-                            if (wmPanel) {
-                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(value = wmText, onValueChange = { wmText = it },
-                                        label = { Text("Watermark (all pages)") }, singleLine = true,
-                                        shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f))
-                                    Column(Modifier.width(170.dp)) {
-                                        Text("Opacity ${(wmOpacity * 100).toInt()}%", fontSize = 11.5.sp, color = MutedText)
-                                        Slider(value = wmOpacity, onValueChange = { wmOpacity = it }, valueRange = 0.05f..0.5f)
-                                    }
-                                    TextButton(onClick = { wmPanel = false }) { Text("Done", fontSize = 12.5.sp) }
-                                }
-                            }
-                        }
-                        EdTab.Sign -> {
-                            var curStroke by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
-                            var typedName by remember { mutableStateOf("") }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                                        .pointerInput(Unit) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    var down = awaitPointerEvent()
-                            while (down.type != PointerEventType.Press) down = awaitPointerEvent()
-                                                    val c0 = down.changes.firstOrNull() ?: continue
-                                                    curStroke = listOf((c0.position.x / size.width) to (c0.position.y / size.height))
-                                                    var done = false
-                                                    while (!done) {
-                                                        val ev = awaitPointerEvent()
-                                                        val ch = ev.changes.firstOrNull() ?: break
-                                                        when (ev.type) {
-                                                            PointerEventType.Move -> curStroke = curStroke + ((ch.position.x / size.width) to (ch.position.y / size.height))
-                                                            PointerEventType.Release -> { done = true; if (curStroke.size > 1) sigStrokes = sigStrokes + listOf(curStroke); curStroke = emptyList() }
-                                                            else -> {}
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                ) {
-                                    Canvas(Modifier.fillMaxSize()) {
-                                        val col = Color(0xFF1E3A8A)
-                                        (sigStrokes + if (curStroke.isNotEmpty()) listOf(curStroke) else emptyList()).forEach { stroke ->
-                                            for (i in 0 until stroke.size - 1) {
-                                                drawLine(col,
-                                                    Offset(stroke[i].first * size.width, stroke[i].second * size.height),
-                                                    Offset(stroke[i + 1].first * size.width, stroke[i + 1].second * size.height),
-                                                    strokeWidth = 2.4.dp.toPx())
-                                            }
-                                        }
-                                    }
-                                    if (sigStrokes.isEmpty() && curStroke.isEmpty()) {
-                                        Text("Draw your signature here", color = MutedText, fontSize = 13.sp,
-                                            modifier = Modifier.align(Alignment.Center))
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                    EdToolBtn("Clear", false, enabled = sigStrokes.isNotEmpty()) { sigStrokes = emptyList() }
-                                    EdToolBtn("Save Signature", false, enabled = sigStrokes.isNotEmpty()) {
-                                        savedSigs = savedSigs + listOf(sigStrokes); persistSigs()
-                                        state.toast("Signature saved on this device")
-                                    }
-                                    EdToolBtn("Place on Page", false, enabled = sigStrokes.isNotEmpty()) { placeSignature(sigStrokes) }
-                                    EdToolBtn("Add Text", false) { tab = EdTab.Edit; tool = EdTool.Text }
-                                    EdToolBtn("Today's Date", false) {
-                                        val parts = todayIst().split("-")
-                                        val months = listOf("Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec")
-                                        val label = if (parts.size == 3) "${parts[2].toIntOrNull() ?: parts[2]} ${months.getOrElse((parts[1].toIntOrNull() ?: 1) - 1) { "" }} ${parts[0]}" else todayIst()
-                                        addTextAt(60f, 60f, label)
-                                    }
-                                }
-                                if (savedSigs.isNotEmpty()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Saved:", fontSize = 12.sp, color = MutedText)
-                                        savedSigs.forEachIndexed { si, sig ->
-                                            Box(Modifier.width(110.dp).height(44.dp).clip(RoundedCornerShape(8.dp))
-                                                .background(Color.White)
-                                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                                                .clickable { placeSignature(sig) }) {
-                                                Canvas(Modifier.fillMaxSize().padding(4.dp)) {
-                                                    val col = Color(0xFF1E3A8A)
-                                                    sig.forEach { stroke ->
-                                                        for (i in 0 until stroke.size - 1) {
-                                                            drawLine(col,
-                                                                Offset(stroke[i].first * size.width, stroke[i].second * size.height),
-                                                                Offset(stroke[i + 1].first * size.width, stroke[i + 1].second * size.height),
-                                                                strokeWidth = 1.6.dp.toPx())
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            TextButton(onClick = { savedSigs = savedSigs.filterIndexed { i, _ -> i != si }; persistSigs() }) {
-                                                Text("✕", fontSize = 12.sp)
-                                            }
-                                        }
-                                    }
-                                }
-                                // Type-a-signature: the name becomes a
-                                // placeable signature in a script style —
-                                // no drawing needed.
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                    OutlinedTextField(value = typedName, onValueChange = { typedName = it },
-                                        label = { Text("Or type your name") }, singleLine = true,
-                                        shape = RoundedCornerShape(10.dp), modifier = Modifier.width(230.dp))
-                                    EdToolBtn("Place Typed Signature", false, enabled = typedName.isNotBlank()) {
-                                        val name = typedName.trim()
-                                        val (tw, th) = edTextBox(name, 30f)
-                                        addObject(EdObj(nextId++, "text",
-                                            x = pageDims.first * 0.5f, y = pageDims.second * 0.62f, w = tw, h = th,
-                                            text = name, fontSize = 30f, color = 0xFF1E3A8A, fontFamily = "script"))
-                                        statusText = "Signature placed — drag it onto the signature line, rotate it with the round handle if needed."
-                                    }
-                                }
-                            }
-                        }
-                        EdTab.Organize -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                EdToolBtn("Add Blank Page", false) {
-                                    snapshot()
-                                    pages = pages.toMutableList().also { it.add(current + 1, EdPageState(srcIndex = -1)) }
-                                    afterStructureChange(current + 1)
-                                }
-                                EdToolBtn("Duplicate Page", false) {
-                                    val p = page
-                                    if (p != null) {
-                                        snapshot()
-                                        pages = pages.toMutableList().also { it.add(current + 1, p.copy(objects = p.objects.map { o -> o.copy() })) }
-                                        afterStructureChange(current + 1)
-                                    }
-                                }
-                                EdToolBtn("Move Earlier", false, enabled = current > 0) {
-                                    snapshot()
-                                    pages = pages.toMutableList().also { val t = it[current - 1]; it[current - 1] = it[current]; it[current] = t }
-                                    afterStructureChange(current - 1)
-                                }
-                                EdToolBtn("Move Later", false, enabled = current < pages.size - 1) {
-                                    snapshot()
-                                    pages = pages.toMutableList().also { val t = it[current + 1]; it[current + 1] = it[current]; it[current] = t }
-                                    afterStructureChange(current + 1)
-                                }
-                                EdToolBtn("Delete Page", false, enabled = pages.size > 1) {
-                                    snapshot()
-                                    pages = pages.filterIndexed { i, _ -> i != current }
-                                    afterStructureChange(min(current, pages.size - 1))
-                                }
-                                EdToolBtn("Add Pages from PDF", false) { addPagesFlow() }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 8.dp)) {
-                                OutlinedTextField(
-                                    value = extractRange,
-                                    onValueChange = { extractRange = it },
-                                    label = { Text("Pages to extract, e.g. 1-3, 5") },
-                                    singleLine = true, shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.width(230.dp)
-                                )
-                                EdToolBtn("Extract to New PDF", false) { extractFlow() }
-                            }
-                            Text("Reorder with the ↑ ↓ buttons under each thumbnail, or select a page and use Move Earlier / Move Later. Page order applies on download.",
-                                fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
-                        }
-                        EdTab.Form -> {
-                            Column(
-                                Modifier.fillMaxWidth().heightIn(max = 330.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text("Fill this PDF's form fields below. The values are written into the file and flattened when you tap Download PDF, so they print and display everywhere.",
-                                    fontSize = 12.sp, color = MutedText)
-                                formFields.forEach { f ->
-                                    when (f.type) {
-                                        "text" -> OutlinedTextField(
-                                            value = f.value,
-                                            onValueChange = { v ->
-                                                formFields = formFields.map { if (it.name == f.name) it.copy(value = v) else it }
-                                            },
-                                            label = { Text(f.name) }, singleLine = true,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        "checkbox" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(
-                                                checked = f.value == "true",
-                                                onCheckedChange = { c ->
-                                                    formFields = formFields.map {
-                                                        if (it.name == f.name) it.copy(value = if (c) "true" else "false") else it
-                                                    }
-                                                }
-                                            )
-                                            Text(f.name, fontSize = 13.sp, color = NavyText)
-                                        }
-                                        "radio", "dropdown" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(f.name, fontSize = 12.5.sp, color = MutedText, fontWeight = FontWeight.Medium)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                                f.options.forEach { opt ->
-                                                    FilterChip(
-                                                        selected = f.value == opt,
-                                                        onClick = {
-                                                            formFields = formFields.map {
-                                                                if (it.name == f.name) it.copy(value = opt) else it
-                                                            }
-                                                        },
-                                                        label = { Text(opt, fontSize = 12.sp) },
-                                                        shape = RoundedCornerShape(16.dp),
-                                                        colors = FilterChipDefaults.filterChipColors(
-                                                            selectedContainerColor = PurplePrimary,
-                                                            selectedLabelColor = Color.White)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        else -> Text("${f.name} — this field type can't be filled here.",
-                                            fontSize = 12.sp, color = MutedText)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.weight(1f).fillMaxWidth()) {
-                // ── thumbnails rail (bottom-bar "Pages" toggle) ──
-                if (railOpen) {
-                LazyColumn(
-                    Modifier.width(96.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    itemsIndexed(pages) { idx, pg ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            val thumbBmp = remember(thumbs[idx]) { thumbs[idx]?.let { decodeBitmapFromDataUrl(it) } }
-                            Box(
-                                Modifier.width(68.dp).height(92.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(Color.White)
-                                    .border(if (idx == current) 2.dp else 1.dp,
-                                        if (idx == current) PurplePrimary else Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
-                                    .clickable { current = idx; selectedId = null; if (previews[idx] == null) renderCurrent() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (thumbBmp != null) Image(thumbBmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                                else if (pg.srcIndex < 0) Text("Blank", fontSize = 10.sp, color = MutedText)
-                                else if (pageErrors[idx] != null) Text("!", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB91C1C))
-                                else CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.size(14.dp))
-                            }
-                            Text("${idx + 1}", fontSize = 11.sp, fontWeight = if (idx == current) FontWeight.Bold else FontWeight.Normal,
-                                color = if (idx == current) PurplePrimary else MutedText)
-                            if (tab == EdTab.Organize) {
-                                Row {
-                                    TextButton(onClick = {
-                                        if (idx > 0) { snapshot(); pages = pages.toMutableList().also { val t = it[idx - 1]; it[idx - 1] = it[idx]; it[idx] = t }; afterStructureChange(idx - 1) }
-                                    }, enabled = idx > 0) { Text("↑", fontSize = 13.sp) }
-                                    TextButton(onClick = {
-                                        if (idx < pages.size - 1) { snapshot(); pages = pages.toMutableList().also { val t = it[idx + 1]; it[idx + 1] = it[idx]; it[idx] = t }; afterStructureChange(idx + 1) }
-                                    }, enabled = idx < pages.size - 1) { Text("↓", fontSize = 13.sp) }
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        OutlinedButton(onClick = {
-                            snapshot()
-                            pages = pages.toMutableList().also { it.add(current + 1, EdPageState(srcIndex = -1)) }
-                            afterStructureChange(current + 1)
-                        }) { Text("+ Add Page", fontSize = 11.5.sp) }
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                }
-                // ── centre: page viewport + bottom bar ──
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    // ── page viewport: the whole page is fitted into
-                    // the viewport until the user zooms manually,
-                    // and centred whenever it is smaller than the
-                    // viewport — the page is the dominant element ──
-                    BoxWithConstraints(
-                        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFECECF3))
-                            .onSizeChanged { vpSize = it }
-                            .onPointerEvent(PointerEventType.Scroll) { ev ->
-                                // Ctrl + mouse wheel zooms (Smallpdf-style);
-                                // a plain wheel keeps scrolling the page.
-                                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                                if (ev.keyboardModifiers.isCtrlPressed && dy != 0f) {
-                                    zoomTouched = true
-                                    zoomMode = "manual"
-                                    zoom = (zoom * if (dy < 0f) 1.12f else 0.89f).coerceIn(0.05f, 4f)
-                                    ev.changes.forEach { it.consume() }
-                                }
-                            }
-                    ) {
-                        val vpW = maxWidth
-                        val vpH = maxHeight
-                        val densityNow = LocalDensity.current
-                        // Zoom is computed from the MEASURED viewport size.
-                        // Default har jagah Fit Page hai (Ayan ke orders,
-                        // 3 Dec 2026): poora panna ek saath dikhe — fit
-                        // usi page ke apne dims se banta hai, isliye
-                        // chauda (landscape) panna bhi portrait screen
-                        // me poora sama jata hai (kata kabhi nahi).
-                        // Fit Width user khud bottom bar se chun sakta
-                        // hai; mode wahi se ek tap par badalta hai.
-                        LaunchedEffect(vpSize, current, dims[current], zoomMode) {
-                            val d = dims[current]
-                            if (d != null && d.first > 0f && d.second > 0f &&
-                                vpSize.width > 0 && vpSize.height > 0 && zoomMode != "manual") {
-                                val availW = vpSize.width / densityNow.density - 32f
-                                val availH = vpSize.height / densityNow.density - 32f
-                                val fitW = (availW / d.first).coerceIn(0.05f, 3f)
-                                val fitP = min(availW / d.first, availH / d.second).coerceIn(0.05f, 3f)
-                                val target = if (zoomMode == "page") fitP else fitW
-                                if (abs(target - zoom) > 0.01f) zoom = target
-                            }
-                        }
-                        // Zoom badhne par current page ko bade scale
-                        // par dobara render karo — bada zoom dhundla
-                        // na pade (asal re-render; pw/ph points me hi
-                        // rehte hain, isliye layout/objects nahi
-                        // badalte). Sirf upar ki taraf: zoom ghatne
-                        // par maujooda tez render hi kaafi hai, aur
-                        // previewScale wahin ruk jata hai.
-                        LaunchedEffect(zoom, current) {
-                            val want = (zoom * 1.6).coerceIn(2.0, 4.0)
-                            if (want > previewScale + 0.25) {
-                                delay(300)
-                                previewScale = want
-                                renderCurrent()
-                            }
-                        }
-                        LaunchedEffect(current) { vScroll.scrollTo(0) }
-                        Column(Modifier.fillMaxSize().verticalScroll(vScroll)) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                                val pageDp = ((dims[current]?.first ?: 595.28f) * zoom).dp
-                                val pageHDp = ((dims[current]?.second ?: 841.89f) * zoom).dp
-                                val sidePad = maxOf(16.dp, (vpW - pageDp) / 2)
-                                val topPad = maxOf(16.dp, (vpH - pageHDp) / 2)
-                                Box(Modifier.padding(horizontal = sidePad, vertical = topPad)) {
-                                    pageCanvas()
-                                }
-                            }
-                        }
-                        if (busy) CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.align(Alignment.Center))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // ── bottom bar ──
-                    // Zoom controls aur page-nav alag hisso me rakhe
-                    // hain taaki dono layouts (wide = ek scrollable row,
-                    // narrow = do fixed panktiyaan) unhi ko istemal
-                    // karein. Narrow par pehle saare controls EK
-                    // side-scroll row me the — zoom/Fit wale button
-                    // scroll ke peeche chhup jate the aur aam user ko
-                    // milte hi nahi the (Ayan ki photo, 3 Dec 2026).
-                    // Ab narrow par zoom wali puri patti dusri line me
-                    // BINA scroll ke hamesha saamne dikhti hai.
-                    // Narrow par stock button padding ke saath dono
-                    // panktiyaan ~316dp se bahar ja rahi thi —
-                    // "Properties" screen se dhakel gaya aur "Fit
-                    // Page" akshar-akshar tut raha tha (live
-                    // screenshot, 3 Dec 2026). Isiliye narrow par
-                    // patli padding, Prev/Next sirf ‹ › (Page x/y
-                    // beech me hai, matlab saaf hai) aur har label
-                    // ek line me band.
                     val btnPad = if (narrowVp) PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         else PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                     val pageNavBtns: @Composable () -> Unit = {
@@ -2306,53 +2158,314 @@ fun PdfEditorScreen(state: AppState) {
                             }
                         }
                     }
+                    // ── TOP BAR ──
                     if (narrowVp) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             pageNavBtns()
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { railOpen = !railOpen }, contentPadding = btnPad) { Text("Pages", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
-                            TextButton(onClick = { propsOpen = !propsOpen }, contentPadding = btnPad) { Text("Properties", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()) {
                             zoomBtns()
                         }
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             pageNavBtns()
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { railOpen = !railOpen }) { Text("Pages", fontSize = 12.5.sp, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
-                            TextButton(onClick = { propsOpen = !propsOpen }) { Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
+                            Spacer(Modifier.width(14.dp))
                             zoomBtns()
+                            Spacer(Modifier.width(14.dp))
+                            EdToolBtn("↩ Undo", false, enabled = undoStack.isNotEmpty()) { undo() }
+                            Spacer(Modifier.width(6.dp))
+                            EdToolBtn("↪ Redo", false, enabled = redoStack.isNotEmpty()) { redo() }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { tab = EdTab.Edit; wmPanel = false; propsOpen = !propsOpen }) {
+                                Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal)
+                            }
+                            OutlinedButton(onClick = {
+                                files = emptyList(); pages = emptyList(); pdfB64 = null
+                                previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); selectedId = null
+                                formFields = emptyList(); extractRange = ""
+                                savedSession = null
+                                idbClear(PDF_IDB_NAME)
+                            }) { Text("Open PDF", fontSize = 13.sp) }
+                            Spacer(Modifier.width(10.dp))
+                            Button(onClick = { download() }, enabled = !busy,
+                                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                                shape = RoundedCornerShape(11.dp)) {
+                                if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+                                else Text("Download PDF", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            }
                         }
                     }
-                }
-                    // Properties is ON DEMAND on wide screens too (Ayan,
-                    // 28 Nov 2026: "sab upar rakho, baju me nahi" — the
-                    // permanent 300 dp panel squeezed the page). It opens
-                    // when an object is selected or via the bottom-bar
-                    // "Properties" toggle, and the page reclaims the
-                    // width the moment it closes.
-                    if (wide && propsOpen) {
-                        Spacer(Modifier.width(12.dp))
-                        WhiteCard(Modifier.width(300.dp).fillMaxHeight()) { propsPanel() }
+                    // ── TOOL RAIL ke entries (badi screen par
+                    // baayein khadi rail, chhoti par neeche ki rail
+                    // — dono jagah yahi asal tools, koi nakli
+                    // button nahi) ──
+                    val railItemW = if (wide) 78.dp else 64.dp
+                    val railEntries: @Composable () -> Unit = {
+                        EdRailItem("Select", tab == EdTab.Edit && tool == EdTool.Select, railItemW,
+                            icon = { tint -> Text("➤", fontSize = 15.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Select }
+                        EdRailItem("Edit Text", tab == EdTab.Edit && tool == EdTool.EditText, railItemW,
+                            icon = { tint -> QrIcon(IconKind.Edit, tint, size = 20.dp) }) { tab = EdTab.Edit; tool = EdTool.EditText }
+                        EdRailItem("Add Text", tab == EdTab.Edit && tool == EdTool.Text, railItemW,
+                            icon = { tint -> Text("T", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Text }
+                        EdRailItem("Draw", tab == EdTab.Edit && tool == EdTool.Draw, railItemW,
+                            icon = { tint -> Text("✎", fontSize = 17.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Draw }
+                        Box {
+                            var markOpen by remember { mutableStateOf(false) }
+                            EdRailItem("Highlight", tab == EdTab.Edit && (tool == EdTool.Highlight || tool == EdTool.Underline ||
+                                tool == EdTool.Strike || tool == EdTool.Squiggle), railItemW,
+                                icon = { tint -> Box(Modifier.background(Color(0xFFFDE68A), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)) {
+                                    Text("A", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E)) } }) { markOpen = true }
+                            DropdownMenu(expanded = markOpen, onDismissRequest = { markOpen = false }) {
+                                DropdownMenuItem(text = { Text("Highlight") }, onClick = { tab = EdTab.Edit; tool = EdTool.Highlight; markOpen = false })
+                                DropdownMenuItem(text = { Text("Underline") }, onClick = { tab = EdTab.Edit; tool = EdTool.Underline; markOpen = false })
+                                DropdownMenuItem(text = { Text("Strikethrough") }, onClick = { tab = EdTab.Edit; tool = EdTool.Strike; markOpen = false })
+                                DropdownMenuItem(text = { Text("Squiggle") }, onClick = { tab = EdTab.Edit; tool = EdTool.Squiggle; markOpen = false })
+                            }
+                        }
+                        Box {
+                            var shapeOpen by remember { mutableStateOf(false) }
+                            EdRailItem("Shapes", tab == EdTab.Edit && (tool == EdTool.Rect || tool == EdTool.Ellipse || tool == EdTool.Line ||
+                                tool == EdTool.Check || tool == EdTool.Cross || tool == EdTool.Arrow), railItemW,
+                                icon = { tint -> Text("▢", fontSize = 18.sp, color = tint) }) { shapeOpen = true }
+                            DropdownMenu(expanded = shapeOpen, onDismissRequest = { shapeOpen = false }) {
+                                DropdownMenuItem(text = { Text("Rectangle") }, onClick = { tab = EdTab.Edit; tool = EdTool.Rect; shapeOpen = false })
+                                DropdownMenuItem(text = { Text("Ellipse") }, onClick = { tab = EdTab.Edit; tool = EdTool.Ellipse; shapeOpen = false })
+                                DropdownMenuItem(text = { Text("Line") }, onClick = { tab = EdTab.Edit; tool = EdTool.Line; shapeOpen = false })
+                                DropdownMenuItem(text = { Text("Checkmark") }, onClick = { tab = EdTab.Edit; tool = EdTool.Check; shapeOpen = false })
+                                DropdownMenuItem(text = { Text("Cross") }, onClick = { tab = EdTab.Edit; tool = EdTool.Cross; shapeOpen = false })
+                                DropdownMenuItem(text = { Text("Arrow") }, onClick = { tab = EdTab.Edit; tool = EdTool.Arrow; shapeOpen = false })
+                            }
+                        }
+                        EdRailItem("Redact", tab == EdTab.Edit && tool == EdTool.Redact, railItemW,
+                            icon = { tint -> Text("▬", fontSize = 16.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Redact }
+                        EdRailItem("Eraser", tab == EdTab.Edit && tool == EdTool.Eraser, railItemW,
+                            icon = { tint -> Text("▱", fontSize = 17.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Eraser }
+                        EdRailItem("Add Image", false, railItemW,
+                            icon = { tint -> QrIcon(IconKind.Image, tint, size = 20.dp) }) { addImageFlow() }
+                        EdRailItem("Signature", tab == EdTab.Sign, railItemW,
+                            icon = { tint -> Text("S", fontSize = 20.sp, fontFamily = FontFamily.Cursive, color = tint) }) { tab = EdTab.Sign }
+                        EdRailItem("Watermark", wmPanel, railItemW,
+                            icon = { tint -> Text("W", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tint.copy(alpha = 0.5f)) }) { tab = EdTab.Edit; wmPanel = !wmPanel }
+                        EdRailItem("Crop", tab == EdTab.Edit && tool == EdTool.Crop, railItemW,
+                            icon = { tint -> Canvas(Modifier.size(18.dp)) {
+                                val s = size.width; val w = 2.dp.toPx()
+                                drawLine(tint, Offset(s * 0.28f, 0f), Offset(s * 0.28f, s * 0.72f), w)
+                                drawLine(tint, Offset(0f, s * 0.72f), Offset(s, s * 0.72f), w)
+                                drawLine(tint, Offset(s * 0.72f, s * 0.28f), Offset(s * 0.72f, s), w)
+                                drawLine(tint, Offset(s * 0.28f, s * 0.28f), Offset(s, s * 0.28f), w)
+                            } }) { tab = EdTab.Edit; tool = EdTool.Crop }
+                        EdRailItem("Rotate", false, railItemW,
+                            icon = { tint -> Text("↻", fontSize = 18.sp, color = tint) }) { rotateCurrentPage(90) }
+                        EdRailItem("Organize", tab == EdTab.Organize, railItemW,
+                            icon = { tint -> QrIcon(IconKind.Grid, tint, size = 20.dp) }) { tab = EdTab.Organize }
+                        EdRailItem("Pages", railOpen, railItemW,
+                            icon = { tint -> QrIcon(IconKind.FileText, tint, size = 20.dp) }) { railOpen = !railOpen }
+                        if (formFields.isNotEmpty()) {
+                            EdRailItem("Form", tab == EdTab.Form, railItemW,
+                                icon = { tint -> Text("☑", fontSize = 16.sp, color = tint) }) { tab = EdTab.Form }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        // ── LEFT TOOL RAIL (sirf badi screen) ──
+                        if (wide) {
+                            val railScroll = rememberScrollState()
+                            var railVpPx by remember { mutableStateOf(0) }
+                            var railCtPx by remember { mutableStateOf(0) }
+                            Box(Modifier.width(88.dp).fillMaxHeight().onSizeChanged { railVpPx = it.height }) {
+                                Column(Modifier.fillMaxSize().verticalScroll(railScroll)) {
+                                    Column(Modifier.fillMaxWidth().onSizeChanged { railCtPx = it.height },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        railEntries()
+                                    }
+                                }
+                                SlimVScrollbar(railScroll, railVpPx, railCtPx, Modifier.align(Alignment.CenterEnd))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        // ── thumbnails rail ("Pages" se khulta hai) ──
+                        val thumbsListState = rememberLazyListState()
+                if (railOpen) {
+                Box(Modifier.width(96.dp).fillMaxHeight()) {
+                LazyColumn(
+                    state = thumbsListState, Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    itemsIndexed(pages) { idx, pg ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val thumbBmp = remember(thumbs[idx]) { thumbs[idx]?.let { decodeBitmapFromDataUrl(it) } }
+                            Box(
+                                Modifier.width(68.dp).height(92.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White)
+                                    .border(if (idx == current) 2.dp else 1.dp,
+                                        if (idx == current) PurplePrimary else Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+                                    .clickable { current = idx; selectedId = null; if (previews[idx] == null) renderCurrent() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (thumbBmp != null) Image(thumbBmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                else if (pg.srcIndex < 0) Text("Blank", fontSize = 10.sp, color = MutedText)
+                                else if (pageErrors[idx] != null) Text("!", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB91C1C))
+                                else CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.size(14.dp))
+                            }
+                            Text("${idx + 1}", fontSize = 11.sp, fontWeight = if (idx == current) FontWeight.Bold else FontWeight.Normal,
+                                color = if (idx == current) PurplePrimary else MutedText)
+                            if (tab == EdTab.Organize) {
+                                Row {
+                                    TextButton(onClick = {
+                                        if (idx > 0) { snapshot(); pages = pages.toMutableList().also { val t = it[idx - 1]; it[idx - 1] = it[idx]; it[idx] = t }; afterStructureChange(idx - 1) }
+                                    }, enabled = idx > 0) { Text("↑", fontSize = 13.sp) }
+                                    TextButton(onClick = {
+                                        if (idx < pages.size - 1) { snapshot(); pages = pages.toMutableList().also { val t = it[idx + 1]; it[idx + 1] = it[idx]; it[idx] = t }; afterStructureChange(idx + 1) }
+                                    }, enabled = idx < pages.size - 1) { Text("↓", fontSize = 13.sp) }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        OutlinedButton(onClick = {
+                            snapshot()
+                            pages = pages.toMutableList().also { it.add(current + 1, EdPageState(srcIndex = -1)) }
+                            afterStructureChange(current + 1)
+                        }) { Text("+ Add Page", fontSize = 11.5.sp) }
                     }
                 }
+                SlimVScrollbarList(thumbsListState, Modifier.align(Alignment.CenterEnd))
+                }
+                Spacer(Modifier.width(12.dp))
+                }
+                        // ── centre: sirf page (nav/zoom upar top bar me) ──
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            if (!wide && tool == EdTool.EditText) {
+                                Text(textPageNote[current]
+                                    ?: if (textRunsBusy) "Reading this page's text…"
+                                    else "Tap any outlined text on the page to change it.",
+                                    fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(bottom = 6.dp))
+                            }
+                            if (!wide && tool == EdTool.Eraser) {
+                                Text("Eraser: click or drag over drawings and highlights to remove them.",
+                                    fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(bottom = 6.dp))
+                            }
+                    BoxWithConstraints(
+                        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFECECF3))
+                            .onSizeChanged { vpSize = it }
+                            .onPointerEvent(PointerEventType.Scroll) { ev ->
+                                // Ctrl + mouse wheel zooms (Smallpdf-style);
+                                // a plain wheel keeps scrolling the page.
+                                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (ev.keyboardModifiers.isCtrlPressed && dy != 0f) {
+                                    zoomTouched = true
+                                    zoomMode = "manual"
+                                    zoom = (zoom * if (dy < 0f) 1.12f else 0.89f).coerceIn(0.05f, 4f)
+                                    ev.changes.forEach { it.consume() }
+                                }
+                            }
+                    ) {
+                        val vpW = maxWidth
+                        val vpH = maxHeight
+                        val densityNow = LocalDensity.current
+                        // Zoom is computed from the MEASURED viewport size.
+                        // Default har jagah Fit Page hai (Ayan ke orders,
+                        // 3 Dec 2026): poora panna ek saath dikhe — fit
+                        // usi page ke apne dims se banta hai, isliye
+                        // chauda (landscape) panna bhi portrait screen
+                        // me poora sama jata hai (kata kabhi nahi).
+                        // Fit Width user khud bottom bar se chun sakta
+                        // hai; mode wahi se ek tap par badalta hai.
+                        LaunchedEffect(vpSize, current, dims[current], zoomMode) {
+                            val d = dims[current]
+                            if (d != null && d.first > 0f && d.second > 0f &&
+                                vpSize.width > 0 && vpSize.height > 0 && zoomMode != "manual") {
+                                val availW = vpSize.width / densityNow.density - 32f
+                                val availH = vpSize.height / densityNow.density - 32f
+                                val fitW = (availW / d.first).coerceIn(0.05f, 3f)
+                                val fitP = min(availW / d.first, availH / d.second).coerceIn(0.05f, 3f)
+                                val target = if (zoomMode == "page") fitP else fitW
+                                if (abs(target - zoom) > 0.01f) zoom = target
+                            }
+                        }
+                        // Zoom badhne par current page ko bade scale
+                        // par dobara render karo — bada zoom dhundla
+                        // na pade (asal re-render; pw/ph points me hi
+                        // rehte hain, isliye layout/objects nahi
+                        // badalte). Sirf upar ki taraf: zoom ghatne
+                        // par maujooda tez render hi kaafi hai, aur
+                        // previewScale wahin ruk jata hai.
+                        LaunchedEffect(zoom, current) {
+                            val want = (zoom * 1.6).coerceIn(2.0, 4.0)
+                            if (want > previewScale + 0.25) {
+                                delay(300)
+                                previewScale = want
+                                renderCurrent()
+                            }
+                        }
+                        LaunchedEffect(current) { vScroll.scrollTo(0) }
+                        Column(Modifier.fillMaxSize().verticalScroll(vScroll)) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+                                val pageDp = ((dims[current]?.first ?: 595.28f) * zoom).dp
+                                val pageHDp = ((dims[current]?.second ?: 841.89f) * zoom).dp
+                                val sidePad = maxOf(16.dp, (vpW - pageDp) / 2)
+                                val topPad = maxOf(16.dp, (vpH - pageHDp) / 2)
+                                Box(Modifier.padding(horizontal = sidePad, vertical = topPad).onSizeChanged { vpContentSize = it }) {
+                                    pageCanvas()
+                                }
+                            }
+                        }
+                        if (busy) CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.align(Alignment.Center))
+                        SlimVScrollbar(vScroll, vpSize.height, vpContentSize.height,
+                            Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp, horizontal = 2.dp))
+                        SlimHScrollbar(hScroll, vpSize.width, vpContentSize.width,
+                            Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
+                        }
+                        // ── SIDE PANEL (badi screen) ──
+                        if (wide && panelTitle != null) {
+                            Spacer(Modifier.width(12.dp))
+                            panelCard(panelTitle)
+                        }
+                    }
+                    // ── BOTTOM TOOL RAIL (chhoti screen) ──
+                    if (!wide) {
+                        val mRailScroll = rememberScrollState()
+                        var mRailVpPx by remember { mutableStateOf(0) }
+                        var mRailCtPx by remember { mutableStateOf(0) }
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().onSizeChanged { mRailVpPx = it.width }) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(mRailScroll)) {
+                                Row(Modifier.onSizeChanged { mRailCtPx = it.width },
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    railEntries()
+                                    EdRailItem("Undo", false, railItemW, enabled = undoStack.isNotEmpty(),
+                                        icon = { tint -> Text("↩", fontSize = 17.sp, color = tint) }) { undo() }
+                                    EdRailItem("Redo", false, railItemW, enabled = redoStack.isNotEmpty(),
+                                        icon = { tint -> Text("↪", fontSize = 17.sp, color = tint) }) { redo() }
+                                }
+                            }
+                        }
+                        SlimHScrollbar(mRailScroll, mRailVpPx, mRailCtPx,
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
               }
-              // ── narrow screens: Properties overlay ──
-              if (!wide && propsOpen) {
+              // ── narrow screens: panel overlay (Signature /
+              // Organize / Form / Watermark / Properties) ──
+              val overlayTitle = panelTitle?.takeIf { it != "Edit Text" && it != "Eraser" }
+              if (!wide && overlayTitle != null) {
                   Box(
                       Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
                           .padding(start = 4.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)
                   ) {
                       WhiteCard(Modifier.fillMaxSize()) {
-                          Column(Modifier.fillMaxSize()) {
-                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                  TextButton(onClick = { propsOpen = false }) { Text("Close ✕", fontSize = 12.5.sp) }
+                          Column(Modifier.fillMaxSize().padding(12.dp)) {
+                              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                  Text(overlayTitle, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                                  Spacer(Modifier.weight(1f))
+                                  TextButton(onClick = closePanel) { Text("Close ✕", fontSize = 12.5.sp) }
                               }
-                              Box(Modifier.weight(1f).fillMaxWidth()) { propsPanel() }
+                              Spacer(Modifier.height(6.dp))
+                              if (overlayTitle == "Properties") Box(Modifier.weight(1f).fillMaxWidth()) { propsPanel() }
+                              else EdPanelScroll(Modifier.weight(1f).fillMaxWidth()) { panelBody() }
                           }
                       }
                   }
@@ -2413,6 +2526,117 @@ fun EdToolBtn(text: String, selected: Boolean, enabled: Boolean = true, onClick:
     ) {
         Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
             color = if (selected) Color.White else NavyText, maxLines = 1)
+    }
+}
+
+/** One entry of the editor's tool rail: icon upar, naam neeche —
+ *  chuna hua tool Kitnook purple me bhara dikhta hai. */
+@Composable
+fun EdRailItem(label: String, selected: Boolean, width: androidx.compose.ui.unit.Dp,
+               enabled: Boolean = true,
+               icon: @Composable (Color) -> Unit, onClick: () -> Unit) {
+    Column(
+        Modifier.width(width).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) PurplePrimary else Color.Transparent)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 8.dp, horizontal = 2.dp)
+            .alpha(if (enabled) 1f else 0.45f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+            icon(if (selected) Color.White else NavyText)
+        }
+        Text(label, fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) Color.White else NavyText, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Patli custom scrollbar (upar-neeche wali) — ScrollState wale
+ *  hisso ke liye. Track halki neeli patti, thumb naram neela gol;
+ *  upar chhota sa teer (reference editor jaisa). Content viewport
+ *  se bada ho tabhi dikhti hai; thumb ki jagah asal scroll
+ *  position batati hai. */
+@Composable
+fun SlimVScrollbar(state: androidx.compose.foundation.ScrollState, viewportPx: Int, contentPx: Int,
+                   modifier: Modifier = Modifier) {
+    if (viewportPx <= 0 || contentPx <= viewportPx) return
+    BoxWithConstraints(modifier.width(9.dp).fillMaxHeight()) {
+        val frac = (viewportPx.toFloat() / contentPx).coerceIn(0.05f, 1f)
+        val thumbH = max(28.dp, maxHeight * frac)
+        val prog = if (state.maxValue > 0) state.value.toFloat() / state.maxValue else 0f
+        val offY = (maxHeight - thumbH) * prog.coerceIn(0f, 1f)
+        Box(Modifier.align(Alignment.TopEnd).width(3.dp).fillMaxHeight()
+            .background(Color(0x143B4A6B), RoundedCornerShape(2.dp)))
+        Text("▴", fontSize = 7.sp, color = Color(0xFF8FA3BF),
+            modifier = Modifier.align(Alignment.TopEnd))
+        Box(Modifier.align(Alignment.TopStart).offset(y = offY).width(6.dp).height(thumbH)
+            .clip(RoundedCornerShape(3.dp)).background(Color(0xFFA9BBD6)))
+    }
+}
+
+/** Wahi patli scrollbar LazyColumn wale hisso ke liye (thumbnails,
+ *  Properties) — position list ke asal scroll se banta hai. */
+@Composable
+fun SlimVScrollbarList(state: LazyListState, modifier: Modifier = Modifier) {
+    val info = state.layoutInfo
+    val total = info.totalItemsCount
+    if (total == 0) return
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) return
+    val viewport = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+    if (viewport <= 0f) return
+    val avg = visible.sumOf { it.size }.toFloat() / visible.size
+    if (avg <= 0f) return
+    val content = avg * total
+    if (content <= viewport) return
+    val first = visible.first()
+    val scrolled = first.index * avg - first.offset
+    val prog = (scrolled / (content - viewport)).coerceIn(0f, 1f)
+    val frac = (viewport / content).coerceIn(0.05f, 1f)
+    BoxWithConstraints(modifier.width(9.dp).fillMaxHeight()) {
+        val thumbH = max(28.dp, maxHeight * frac)
+        val offY = (maxHeight - thumbH) * prog
+        Box(Modifier.align(Alignment.TopEnd).width(3.dp).fillMaxHeight()
+            .background(Color(0x143B4A6B), RoundedCornerShape(2.dp)))
+        Text("▴", fontSize = 7.sp, color = Color(0xFF8FA3BF),
+            modifier = Modifier.align(Alignment.TopEnd))
+        Box(Modifier.align(Alignment.TopStart).offset(y = offY).width(6.dp).height(thumbH)
+            .clip(RoundedCornerShape(3.dp)).background(Color(0xFFA9BBD6)))
+    }
+}
+
+/** Patli custom scrollbar (daayein-baayein wali) — zoom hue page
+ *  aur mobile tool rail ke liye. */
+@Composable
+fun SlimHScrollbar(state: androidx.compose.foundation.ScrollState, viewportPx: Int, contentPx: Int,
+                   modifier: Modifier = Modifier) {
+    if (viewportPx <= 0 || contentPx <= viewportPx) return
+    BoxWithConstraints(modifier.height(9.dp).fillMaxWidth()) {
+        val frac = (viewportPx.toFloat() / contentPx).coerceIn(0.05f, 1f)
+        val thumbW = max(28.dp, maxWidth * frac)
+        val prog = if (state.maxValue > 0) state.value.toFloat() / state.maxValue else 0f
+        val offX = (maxWidth - thumbW) * prog.coerceIn(0f, 1f)
+        Box(Modifier.align(Alignment.BottomStart).height(3.dp).fillMaxWidth()
+            .background(Color(0x143B4A6B), RoundedCornerShape(2.dp)))
+        Box(Modifier.align(Alignment.TopStart).offset(x = offX).height(6.dp).width(thumbW)
+            .clip(RoundedCornerShape(3.dp)).background(Color(0xFFA9BBD6)))
+    }
+}
+
+/** Side panel ka scroll wala khaana: andar ka content upar-neeche
+ *  scroll hota hai, kinare par patli scrollbar ke saath. */
+@Composable
+fun EdPanelScroll(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    var vpPx by remember { mutableStateOf(0) }
+    var ctPx by remember { mutableStateOf(0) }
+    Box(modifier.onSizeChanged { vpPx = it.height }) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { ctPx = it.height }) { content() }
+        }
+        SlimVScrollbar(scroll, vpPx, ctPx, Modifier.align(Alignment.CenterEnd))
     }
 }
 
