@@ -1854,6 +1854,7 @@ fun PdfEditorScreen(state: AppState) {
                             if (tool == EdTool.EditText) {
                                 Text(textPageNote[current]
                                     ?: if (textRunsBusy) "Reading this page's text…"
+                                    else if (narrowVp) "Tap any outlined text on the page to change it."
                                     else "Tap any outlined text on the page to change it — the old text is removed from the PDF itself and your new text takes its place, in the same size and colour.",
                                     fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
                             }
