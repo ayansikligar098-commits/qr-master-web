@@ -2289,7 +2289,7 @@ fun PdfEditorScreen(state: AppState) {
                 if (railOpen) {
                 Box(Modifier.width(96.dp).fillMaxHeight()) {
                 LazyColumn(
-                    state = thumbsListState, Modifier.fillMaxSize(),
+                    state = thumbsListState, modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -2564,7 +2564,7 @@ fun SlimVScrollbar(state: androidx.compose.foundation.ScrollState, viewportPx: I
     if (viewportPx <= 0 || contentPx <= viewportPx) return
     BoxWithConstraints(modifier.width(9.dp).fillMaxHeight()) {
         val frac = (viewportPx.toFloat() / contentPx).coerceIn(0.05f, 1f)
-        val thumbH = max(28.dp, maxHeight * frac)
+        val thumbH = maxOf(28.dp, maxHeight * frac)
         val prog = if (state.maxValue > 0) state.value.toFloat() / state.maxValue else 0f
         val offY = (maxHeight - thumbH) * prog.coerceIn(0f, 1f)
         Box(Modifier.align(Alignment.TopEnd).width(3.dp).fillMaxHeight()
@@ -2596,7 +2596,7 @@ fun SlimVScrollbarList(state: LazyListState, modifier: Modifier = Modifier) {
     val prog = (scrolled / (content - viewport)).coerceIn(0f, 1f)
     val frac = (viewport / content).coerceIn(0.05f, 1f)
     BoxWithConstraints(modifier.width(9.dp).fillMaxHeight()) {
-        val thumbH = max(28.dp, maxHeight * frac)
+        val thumbH = maxOf(28.dp, maxHeight * frac)
         val offY = (maxHeight - thumbH) * prog
         Box(Modifier.align(Alignment.TopEnd).width(3.dp).fillMaxHeight()
             .background(Color(0x143B4A6B), RoundedCornerShape(2.dp)))
@@ -2615,7 +2615,7 @@ fun SlimHScrollbar(state: androidx.compose.foundation.ScrollState, viewportPx: I
     if (viewportPx <= 0 || contentPx <= viewportPx) return
     BoxWithConstraints(modifier.height(9.dp).fillMaxWidth()) {
         val frac = (viewportPx.toFloat() / contentPx).coerceIn(0.05f, 1f)
-        val thumbW = max(28.dp, maxWidth * frac)
+        val thumbW = maxOf(28.dp, maxWidth * frac)
         val prog = if (state.maxValue > 0) state.value.toFloat() / state.maxValue else 0f
         val offX = (maxWidth - thumbW) * prog.coerceIn(0f, 1f)
         Box(Modifier.align(Alignment.BottomStart).height(3.dp).fillMaxWidth()
