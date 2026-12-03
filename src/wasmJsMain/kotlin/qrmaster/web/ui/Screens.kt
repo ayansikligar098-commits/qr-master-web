@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -2112,23 +2111,11 @@ fun PdfConverterScreen(state: AppState) {
         }
     }
 
-    val hubListState = rememberLazyListState()
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
         } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
-            // mobile par workspace grid ke ~5000px neeche hota hai —
-            // deep-link par use pehli screen me lao (upload upar niyam);
-            // pehli layout ke baad pakka karne ke liye scroll dohrao
-            try {
-                if (window.innerWidth < 640) {
-                    repeat(6) {
-                        try { hubListState.scrollToItem(3) } catch (e: Exception) {}
-                        delay(350)
-                    }
-                }
-            } catch (e: Exception) {}
         } else {
             selectedTool = "Merge PDF"
         }
@@ -2219,8 +2206,7 @@ fun PdfConverterScreen(state: AppState) {
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        state = hubListState
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { Spacer(Modifier.height(2.dp)) }
         item { PageHeader(IconKind.Pdf, "PDF Converter", "Convert, edit and manage your PDF files — everything runs in your browser.") }
@@ -2541,7 +2527,20 @@ fun PdfConverterScreen(state: AppState) {
                                                     var lastX = sx0; var lastY = sy0
                                                     while (!released && !cancelled) {
                                                         val ev = awaitPointerEvent()
+                                                        // A drag's Release can arrive
+                                                        // coalesced — as a final Move
+                                                        // with the button already up,
+                                                        // or with no change at all.
+                                                        // Both must end the gesture;
+                                                        // waiting for a textbook
+                                                        // Release left drags stuck
+                                                        // ("Release to set the box"
+                                                        // forever) and the box was
+                                                        // lost when the next click
+                                                        // landed elsewhere.
+                                                        if (ev.type == PointerEventType.Release && ev.changes.isEmpty()) { released = true; continue }
                                                         val ch = ev.changes.firstOrNull() ?: continue
+                                                        if (ev.type == PointerEventType.Move && !ch.pressed) { released = true; continue }
                                                         val (cx, cy) = toPt(ch.position)
                                                         when (ev.type) {
                                                             PointerEventType.Move -> {
