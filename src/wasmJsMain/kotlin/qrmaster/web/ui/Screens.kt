@@ -2547,7 +2547,27 @@ fun PdfConverterScreen(state: AppState) {
                                                     var anchorX = sx0; var anchorY = sy0
                                                     var grabDx = 0f; var grabDy = 0f
                                                     var startBox: List<Float>? = null
+                                                    // Dustbin chip on the selected box:
+                                                    // the overlay draws it with this
+                                                    // same geometry (display px ->
+                                                    // page points here). Tested FIRST
+                                                    // so it wins over the corner
+                                                    // handle and the box interior.
+                                                    var chipCxP = 0f; var chipCyP = 0f
                                                     if (sel0 != null) {
+                                                        val b = list0[sel0]
+                                                        val chipCxD = ((b[0] + b[2]) * dispW / maskPageW - 25f)
+                                                            .coerceIn(17f, dispW - 17f)
+                                                        val chipCyD = (b[1] * dispH / maskPageH + 21f)
+                                                            .coerceIn(17f, dispH - 17f)
+                                                        chipCxP = chipCxD * maskPageW / dispW
+                                                        chipCyP = chipCyD * maskPageH / dispH
+                                                        if (abs(sx0 - chipCxP) <= 20f * maskPageW / dispW &&
+                                                            abs(sy0 - chipCyP) <= 20f * maskPageH / dispH) {
+                                                            mode = "delete"; dragIdx = sel0; startBox = b
+                                                        }
+                                                    }
+                                                    if (sel0 != null && mode == "draw") {
                                                         val b = list0[sel0]
                                                         val corners = listOf(
                                                             b[0] to b[1], (b[0] + b[2]) to b[1],
@@ -2595,13 +2615,21 @@ fun PdfConverterScreen(state: AppState) {
                                                         // landed elsewhere.
                                                         if (ev.type == PointerEventType.Release && ev.changes.isEmpty()) { released = true; continue }
                                                         val ch = ev.changes.firstOrNull() ?: continue
-                                                        if (ev.type == PointerEventType.Move && !ch.pressed) { released = true; continue }
+                                                        if (ev.type == PointerEventType.Move && !ch.pressed) {
+                                                            if (mode == "delete") { val (ux, uy) = toPt(ch.position); lastX = ux; lastY = uy }
+                                                            released = true; continue
+                                                        }
                                                         val (cx, cy) = toPt(ch.position)
                                                         when (ev.type) {
                                                             PointerEventType.Move -> {
                                                                 ch.consume()
                                                                 lastX = cx; lastY = cy
                                                                 when (mode) {
+                                                                    "delete" -> {
+                                                                        // Dustbin press: nothing
+                                                                        // moves; the tap is
+                                                                        // judged on release.
+                                                                    }
                                                                     "move" -> {
                                                                         val b = startBox
                                                                         if (b != null) {
@@ -2636,7 +2664,10 @@ fun PdfConverterScreen(state: AppState) {
                                                                     }
                                                                 }
                                                             }
-                                                            PointerEventType.Release -> { released = true; ch.consume() }
+                                                            PointerEventType.Release -> {
+                                                                if (mode == "delete") { lastX = cx; lastY = cy }
+                                                                released = true; ch.consume()
+                                                            }
                                                             // No Exit branch: leaving the
                                                             // preview mid-drag must not abort
                                                             // the gesture (the PDF editor's
@@ -2701,6 +2732,23 @@ fun PdfConverterScreen(state: AppState) {
                                                             }
                                                         }
                                                     }
+                                                    if (mode == "delete") {
+                                                        // Released on the dustbin: remove
+                                                        // the box. Dragging away from
+                                                        // the chip cancels the delete.
+                                                        // (The undo step is added by
+                                                        // the check below — the boxes
+                                                        // changed.)
+                                                        if (abs(lastX - chipCxP) <= 20f * maskPageW / dispW &&
+                                                            abs(lastY - chipCyP) <= 20f * maskPageH / dispH) {
+                                                            val cur = maskBoxes[maskPage].orEmpty().toMutableList()
+                                                            if (dragIdx in cur.indices) {
+                                                                cur.removeAt(dragIdx)
+                                                                maskBoxes = maskBoxes + (maskPage to cur)
+                                                                maskSelected = null
+                                                            }
+                                                        }
+                                                    }
                                                     // Undo step: the gesture changed
                                                     // the boxes (a box was drawn, a
                                                     // box moved, a box resized) —
@@ -2752,6 +2800,37 @@ fun PdfConverterScreen(state: AppState) {
                                                         size = Size(hs * 2, hs * 2),
                                                         style = Stroke(width = 2.5f))
                                                 }
+                                                // Dustbin button ON the box itself —
+                                                // delete lives where the masking
+                                                // happens, next to the resize
+                                                // handles. A small white chip
+                                                // tucked inside the top-right
+                                                // corner, clear of the corner
+                                                // handle, clamped so it always
+                                                // stays on the page even when the
+                                                // box touches the page edge. The
+                                                // pointer handler hit-tests it
+                                                // with this same geometry; a tap
+                                                // on it deletes this box.
+                                                val chipR = 15f
+                                                val chipCx = ((b[0] + b[2]) * sx - chipR - 10f)
+                                                    .coerceIn(chipR + 2f, size.width - chipR - 2f)
+                                                val chipCy = (b[1] * sy + chipR + 6f)
+                                                    .coerceIn(chipR + 2f, size.height - chipR - 2f)
+                                                val chipC = Offset(chipCx, chipCy)
+                                                val ink = Color(0xFFDC2626)
+                                                drawCircle(Color.White, radius = chipR, center = chipC)
+                                                drawCircle(ink, radius = chipR, center = chipC, style = Stroke(width = 2f))
+                                                // Trash glyph: handle, lid, body, slats.
+                                                drawLine(ink, Offset(chipCx - 2.5f, chipCy - 6.5f), Offset(chipCx + 2.5f, chipCy - 6.5f), strokeWidth = 1.8f)
+                                                drawLine(ink, Offset(chipCx - 2.5f, chipCy - 6.5f), Offset(chipCx - 2.5f, chipCy - 4f), strokeWidth = 1.8f)
+                                                drawLine(ink, Offset(chipCx + 2.5f, chipCy - 6.5f), Offset(chipCx + 2.5f, chipCy - 4f), strokeWidth = 1.8f)
+                                                drawLine(ink, Offset(chipCx - 7f, chipCy - 4f), Offset(chipCx + 7f, chipCy - 4f), strokeWidth = 2f)
+                                                drawLine(ink, Offset(chipCx - 5.5f, chipCy - 2.5f), Offset(chipCx - 4f, chipCy + 7f), strokeWidth = 2f)
+                                                drawLine(ink, Offset(chipCx + 5.5f, chipCy - 2.5f), Offset(chipCx + 4f, chipCy + 7f), strokeWidth = 2f)
+                                                drawLine(ink, Offset(chipCx - 4f, chipCy + 7f), Offset(chipCx + 4f, chipCy + 7f), strokeWidth = 2f)
+                                                drawLine(ink, Offset(chipCx - 1.8f, chipCy - 1f), Offset(chipCx - 1.8f, chipCy + 5f), strokeWidth = 1.6f)
+                                                drawLine(ink, Offset(chipCx + 1.8f, chipCy - 1f), Offset(chipCx + 1.8f, chipCy + 5f), strokeWidth = 1.6f)
                                             }
                                         }
                                         maskDragRect?.let { r ->
@@ -2776,7 +2855,7 @@ fun PdfConverterScreen(state: AppState) {
                                     if (maskDragRect != null) "Release to set the box."
                                     else if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
                                     else if (totalBoxes == 0) "Drag across the text to hide — or tap one corner, then tap the opposite corner."
-                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it. Delete box (above) removes the selected box; Undo takes back your last change.",
+                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it, tap the dustbin on a selected box to delete it. Undo (above) takes back your last change.",
                                     fontSize = 12.sp, color = MutedText
                                 )
                             } else {
