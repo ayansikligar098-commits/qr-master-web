@@ -419,19 +419,6 @@ fun PdfEditorScreen(state: AppState) {
         redoStack = emptyList()
         b64RedoStack = emptyList()
     }
-    /** Puts a previous source document back (undo/redo across an Edit
-     *  Text replacement): session, run cache and every preview follow,
-     *  because they were all rendered from the other bytes. */
-    fun restoreB64(b64: String) {
-        pdfB64 = b64
-        pdfSaveSession(b64, fileName)
-        textRuns = emptyMap(); textPageNote = emptyMap()
-        previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
-        if (pages.isNotEmpty()) {
-            renderCurrent()
-            pages.indices.forEach { renderThumb(it) }
-        }
-    }
     fun replacePage(idx: Int, p: EdPageState) {
         pages = pages.toMutableList().also { it[idx] = p }
     }
@@ -453,29 +440,6 @@ fun PdfEditorScreen(state: AppState) {
         replacePage(current, p.copy(objects = p.objects + copy))
         selectedId = copy.id
     }
-    fun undo() {
-        if (undoStack.isEmpty()) return
-        redoStack = redoStack + listOf(pages)
-        b64RedoStack = b64RedoStack + listOf(pdfB64 ?: "")
-        pages = undoStack.last(); undoStack = undoStack.dropLast(1)
-        val prevB64 = b64UndoStack.lastOrNull() ?: ""
-        b64UndoStack = b64UndoStack.dropLast(1)
-        selectedId = null
-        if (current >= pages.size) current = max(0, pages.size - 1)
-        if (prevB64.isNotBlank() && prevB64 != pdfB64) restoreB64(prevB64)
-    }
-    fun redo() {
-        if (redoStack.isEmpty()) return
-        undoStack = undoStack + listOf(pages)
-        b64UndoStack = b64UndoStack + listOf(pdfB64 ?: "")
-        pages = redoStack.last(); redoStack = redoStack.dropLast(1)
-        val nextB64 = b64RedoStack.lastOrNull() ?: ""
-        b64RedoStack = b64RedoStack.dropLast(1)
-        selectedId = null
-        if (current >= pages.size) current = max(0, pages.size - 1)
-        if (nextB64.isNotBlank() && nextB64 != pdfB64) restoreB64(nextB64)
-    }
-
     suspend fun renderOutPage(idx: Int, forThumb: Boolean): Boolean {
         val p = pages.getOrNull(idx) ?: return false
         val b64 = pdfB64 ?: return false
@@ -510,6 +474,45 @@ fun PdfEditorScreen(state: AppState) {
 
     fun renderCurrent() { scope.launch { renderOutPage(current, false) } }
     fun renderThumb(idx: Int) { scope.launch { renderOutPage(idx, true) } }
+
+    /** Puts a previous source document back (undo/redo across an Edit
+     *  Text replacement): session, run cache and every preview follow,
+     *  because they were all rendered from the other bytes. (Declared
+     *  after the render helpers — Kotlin local functions must be
+     *  declared before use.) */
+    fun restoreB64(b64: String) {
+        pdfB64 = b64
+        pdfSaveSession(b64, fileName)
+        textRuns = emptyMap(); textPageNote = emptyMap()
+        previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
+        if (pages.isNotEmpty()) {
+            renderCurrent()
+            pages.indices.forEach { renderThumb(it) }
+        }
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack = redoStack + listOf(pages)
+        b64RedoStack = b64RedoStack + listOf(pdfB64 ?: "")
+        pages = undoStack.last(); undoStack = undoStack.dropLast(1)
+        val prevB64 = b64UndoStack.lastOrNull() ?: ""
+        b64UndoStack = b64UndoStack.dropLast(1)
+        selectedId = null
+        if (current >= pages.size) current = max(0, pages.size - 1)
+        if (prevB64.isNotBlank() && prevB64 != pdfB64) restoreB64(prevB64)
+    }
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack = undoStack + listOf(pages)
+        b64UndoStack = b64UndoStack + listOf(pdfB64 ?: "")
+        pages = redoStack.last(); redoStack = redoStack.dropLast(1)
+        val nextB64 = b64RedoStack.lastOrNull() ?: ""
+        b64RedoStack = b64RedoStack.dropLast(1)
+        selectedId = null
+        if (current >= pages.size) current = max(0, pages.size - 1)
+        if (nextB64.isNotBlank() && nextB64 != pdfB64) restoreB64(nextB64)
+    }
 
     // Mirror the open document into the cache so a shell layout flip
     // (desktop <-> mobile at 760 dp) can't lose it, and — when this screen
