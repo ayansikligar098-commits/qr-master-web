@@ -640,11 +640,35 @@ fun DesktopShell(state: AppState) {
     var megaOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar(state, megaOpen) { megaOpen = !megaOpen }
-        if (megaOpen) {
-            MegaPanel(state) { megaOpen = false }
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScreenContent(state)
+            if (megaOpen) {
+                // The mega menu OVERLAYS the content (starting exactly under
+                // the top bar, where it always appeared) instead of sitting
+                // in the shell's column flow. In flow, opening it pushed the
+                // WHOLE page down by the panel's full ~680dp height and
+                // closing it snapped everything back — the site-wide
+                // jump/"split" Ayan filmed on his shop PC (measured: the
+                // "Popular Tools" heading moved cy 241 -> 920 on open).
+                // As an overlay the page underneath does not move at all.
+                // Layout behaviour only — same panel, same look; the scroll
+                // wrapper only matters on short screens, where it keeps the
+                // panel's last rows reachable instead of clipped.
+                Box(
+                    Modifier.fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { megaOpen = false }
+                ) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MegaPanel(state) { megaOpen = false }
+                    }
+                }
+            }
         }
         // NOTE: yahan koi footer NAHI hai — bada footer har page ke
         // scroll ke AAKHIR me static aata hai (SiteFooter() screens ke
