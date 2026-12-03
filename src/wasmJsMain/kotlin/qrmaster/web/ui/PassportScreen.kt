@@ -1265,7 +1265,10 @@ private fun PpCropEditor(m: PpModel) {
                                                     ppCropResize(startCrop, mode, totalDx, totalDy, m.imgW, m.imgH)
                                                 }
                                             }
-                                            PointerEventType.Release, PointerEventType.Exit -> released = true
+                                            // Release only — an Exit mid-drag (pointer
+                                            // slipping outside the photo) must not end
+                                            // the gesture; same rule as the PDF editor.
+                                            PointerEventType.Release -> released = true
                                             else -> {}
                                         }
                                     }

@@ -2582,7 +2582,13 @@ fun PdfConverterScreen(state: AppState) {
                                                                 }
                                                             }
                                                             PointerEventType.Release -> { released = true; ch.consume() }
-                                                            PointerEventType.Exit -> cancelled = true
+                                                            // No Exit branch: leaving the
+                                                            // preview mid-drag must not abort
+                                                            // the gesture (the PDF editor's
+                                                            // canvas ends only on Release).
+                                                            // A real-mouse drag that slips
+                                                            // past the page edge used to
+                                                            // restore/drop the box here.
                                                             else -> {}
                                                         }
                                                     }

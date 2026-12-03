@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261203k" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261203l" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -200,6 +200,26 @@
             dragDepth = 0;
             var o = overlay(); if (o) o.style.display = 'none';
         });
+        // ── Native-drag guard (2026-12-03, real-mouse drag fix) ──────
+        // A press-drag that starts on the app canvas makes Chrome begin
+        // a NATIVE HTML5 drag (the canvas acts as a drag source): the
+        // browser fires dragstart, cancels the pointer stream
+        // (pointercancel) and shows its translucent drag-ghost — so
+        // every Compose press-drag (Mask box move/resize, PDF Editor
+        // objects, signature strokes, Passport crop frame) died after
+        // the press with a real mouse, while synthetic CDP input and
+        // touch (no native drag) worked. Proven by event log on the
+        // live site: pointerdown -> dragstart -> pointercancel ->
+        // silence; with dragstart cancelled the same real-mouse drag
+        // delivers every move and the box follows exactly.
+        // Cancelling dragstart for drags that begin inside #qm-app
+        // keeps the pointer stream alive. File drags from the OS are
+        // unaffected: they start outside this document and only ever
+        // produce dragenter/dragover/drop here, handled above.
+        document.addEventListener('dragstart', function (e) {
+            var app = document.getElementById('qm-app');
+            if (app && e.target && (e.target === app || app.contains(e.target))) e.preventDefault();
+        }, true);
     })();
     window.__qmShellReg = false; // shell registrations are done
     // Strip the app's drag listeners once it has booted (it registers
@@ -4877,7 +4897,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261203k"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261203l"></script>
 </head>
 <body>
 <div id="qm-app"></div>
