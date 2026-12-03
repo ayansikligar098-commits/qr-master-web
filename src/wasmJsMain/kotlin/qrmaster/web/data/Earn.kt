@@ -216,7 +216,15 @@ fun updateWriteJson(
     }
 }
 
-/** Atomic :commit. Returns null on success, "HTTP <code> <status>" on failure. */
+/**
+ * Atomic :commit. Returns null on success, otherwise an INTERNAL code —
+ * "DENIED" (permission denied), "EXISTS" (precondition / already-exists),
+ * or "FAILED" (anything else). The raw protocol text ("HTTP 403
+ * PERMISSION_DENIED on commit") must NEVER reach the user: it once leaked
+ * verbatim into the Withdraw dialog. Callers that surface the failure pass
+ * the code through [userCommitError]; the one internal branch that reads
+ * it (referral REF-07/REF-08) matches on these codes.
+ */
 suspend fun fsCommit(writes: List<JsonObject>, token: String): String? {
     return try {
         val body = buildJsonObject {
@@ -229,10 +237,40 @@ suspend fun fsCommit(writes: List<JsonObject>, token: String): String? {
             earnJson.parseToJsonElement(e.body).jsonObject["error"]?.jsonObject?.get("status")
                 ?.jsonPrimitive?.content ?: ""
         } catch (x: Exception) { "" }
-        "HTTP ${e.status}${if (status.isEmpty()) "" else " $status"} on commit"
+        when {
+            status == "PERMISSION_DENIED" || e.status == 403 -> "DENIED"
+            status == "FAILED_PRECONDITION" || status == "ALREADY_EXISTS" || e.status == 409 -> "EXISTS"
+            else -> "FAILED"
+        }
     } catch (e: Exception) {
-        e.message ?: "network error"
+        "FAILED"
     }
+}
+
+const val COMMIT_DENIED_MSG =
+    "This action couldn't be completed — it's not allowed for your account right now. Please try again later, or contact support if it keeps happening."
+const val COMMIT_FAILED_MSG =
+    "Something went wrong. Please check your connection and try again."
+
+/** The one frozen-wallet sentence used everywhere (wallet banner, withdraw
+ *  dialog, flow errors): the fact, the admin's reason when one is stored,
+ *  and what is paused — earning AND withdrawals, matching the rules (a
+ *  frozen wallet cannot withdraw; an older banner wrongly said it could). */
+fun frozenWalletText(reason: String?): String =
+    "❄️ Your wallet is frozen" +
+        (reason?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: "") +
+        ". Earning and withdrawals are paused until it is unfrozen."
+
+/**
+ * User-facing text for a failed [fsCommit] — never the raw code or any
+ * protocol string. Re-reads the user: if the wallet is frozen (including a
+ * freeze that landed mid-flow, after the caller's own pre-check raced it),
+ * the message says so plainly; otherwise a calm generic for the failure.
+ */
+suspend fun userCommitError(code: String, token: String): String {
+    val u = try { freshUser(token) } catch (e: Exception) { null }
+    if (u?.walletFrozen == true) return frozenWalletText(u.walletFreezeReason)
+    return if (code == "DENIED") COMMIT_DENIED_MSG else COMMIT_FAILED_MSG
 }
 
 /** Masked PATCH (creates the doc when missing, like the app's patchDoc). */
@@ -1036,7 +1074,7 @@ object EarnApi {
         val w = updateWriteJson("users/$uid", fields, listOf("checkinDate", "checkinStreak"), true)
         val err = fsCommit(listOf(w), token)
         return if (err == null) CheckInOutcome.Ok(streak, false, CheckinLogic.isMilestone(streak))
-        else CheckInOutcome.Rejected(err)
+        else CheckInOutcome.Rejected(userCommitError(err, token))
     }
 
     // ── Spin (COIN system — Ayan ka naya niyam 2026-12-02, app v51 parity) ──
@@ -1088,7 +1126,7 @@ object EarnApi {
         val today = todayIstE()
         val c = cfg.spin
 
-        if (user.walletFrozen) return SpinOutcome.Rejected("FROZEN", FROZEN_MSG)
+        if (user.walletFrozen) return SpinOutcome.Rejected("FROZEN", frozenWalletText(user.walletFreezeReason))
         if (SpinLogic.isEarnBanned(user.earnBanDate, today))
             return SpinOutcome.Rejected("BAN", BAN_MSG)
         if (!CheckinLogic.canSpin(user.checkinDate, today))
@@ -1125,7 +1163,7 @@ object EarnApi {
             mask.add("giftSpinsUsed")
         }
         val err = fsCommit(listOf(updateWriteJson("users/$uid", fields, mask, true)), token)
-        if (err != null) return SpinOutcome.Rejected("NETWORK", err)
+        if (err != null) return SpinOutcome.Rejected("NETWORK", userCommitError(err, token))
 
         val verifyUsedToday = if (postDate == today) postUsed else 0
         val key = "webspin_${today}_${verifyUsedToday}_${postGift}"
@@ -1208,7 +1246,7 @@ object EarnApi {
         if (!cfg.coins.enabled) return SpecialSpinOutcome.Rejected("COINS_OFF", "Coin rewards are turned off right now.")
         val user = freshUser(token) ?: return SpecialSpinOutcome.Rejected("NETWORK", PAUSED_MSG)
         val today = todayIstE()
-        if (user.walletFrozen) return SpecialSpinOutcome.Rejected("FROZEN", FROZEN_MSG)
+        if (user.walletFrozen) return SpecialSpinOutcome.Rejected("FROZEN", frozenWalletText(user.walletFreezeReason))
         if (SpinLogic.isEarnBanned(user.earnBanDate, today))
             return SpecialSpinOutcome.Rejected("BAN", BAN_MSG)
         if (user.specialSpins <= 0) {
@@ -1251,7 +1289,7 @@ object EarnApi {
             ?: return BonusOutcome.Rejected("Please sign in again.")
         val uid = FirebaseApi.uid ?: return BonusOutcome.Rejected("Please sign in again.")
         val user = freshUser(token) ?: return BonusOutcome.Rejected(PAUSED_MSG)
-        if (user.walletFrozen) return BonusOutcome.Rejected(FROZEN_MSG)
+        if (user.walletFrozen) return BonusOutcome.Rejected(frozenWalletText(user.walletFreezeReason))
 
         val doc = fsGetDoc("bonusCodes/$code", token)
         val already = fsGetDoc("bonusRedeems/${TaskLogic.bonusRedeemId(uid, code)}", token) is DocFetch.Found
@@ -1295,6 +1333,6 @@ object EarnApi {
         writes.addAll(fundWrites(amount, "bonus", uid, "code", code, fund))
         val err = fsCommit(writes, token)
         return if (err == null) BonusOutcome.Ok(amount, walletAfter)
-        else BonusOutcome.Rejected(err)
+        else BonusOutcome.Rejected(userCommitError(err, token))
     }
 }

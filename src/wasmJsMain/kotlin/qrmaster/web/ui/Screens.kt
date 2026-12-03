@@ -4323,9 +4323,7 @@ fun WalletScreen(state: AppState) {
                 item {
                     WhiteCard(Modifier.fillMaxWidth()) {
                         Text(
-                            "❄️ Your wallet is frozen" +
-                                (state.profile?.walletFreezeReason?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: "") +
-                                ". You can still withdraw, but earning is paused until it is unfrozen.",
+                            qrmaster.web.data.frozenWalletText(state.profile?.walletFreezeReason),
                             fontSize = 13.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(16.dp)
                         )
@@ -4408,6 +4406,19 @@ fun WalletScreen(state: AppState) {
             title = { Text("Withdraw") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Frozen wallet: say so plainly, up front, in the same
+                    // words as the wallet banner — and the send button below
+                    // stays disabled, so no write is ever attempted (the
+                    // rules deny it anyway; a raw denial must never be what
+                    // the user sees). EarnApi.withdraw also re-checks with a
+                    // fresh read, and any mid-flow denial is translated by
+                    // userCommitError — belt and braces.
+                    if (state.profile?.walletFrozen == true) {
+                        Text(
+                            qrmaster.web.data.frozenWalletText(state.profile?.walletFreezeReason),
+                            fontSize = 13.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Text("Available balance: ${fmtRupees(state.profile?.walletPaise ?: 0L)} (minimum ₹20; the full balance is withdrawn).", fontSize = 13.sp)
                     OutlinedTextField(
                         value = upiId,
@@ -4442,7 +4453,7 @@ fun WalletScreen(state: AppState) {
                             withdrawBusy = false
                         }
                     },
-                    enabled = !withdrawBusy
+                    enabled = !withdrawBusy && state.profile?.walletFrozen != true
                 ) { Text(if (withdrawBusy) "Sending…" else "Send Withdraw Request") }
             },
             dismissButton = {

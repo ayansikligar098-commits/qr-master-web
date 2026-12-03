@@ -112,7 +112,7 @@ suspend fun EarnApi.applyTask(task: WebTask): SimpleOutcome {
         listOf("uid", "taskId", "appliedAt", "expiresAt", "status"), null
     )
     val err = fsCommit(listOf(w), token)
-    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(err)
+    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(userCommitError(err, token))
 }
 
 /** Best-effort link-open stamp (the app's markLinkOpened). */
@@ -138,7 +138,7 @@ suspend fun EarnApi.claimAutoTask(task: WebTask): SimpleOutcome {
     val cfg = loadWebConfig(token)
     if (cfg.earnPaused) return SimpleOutcome.Rejected(PAUSED_MSG)
     val user = freshUser(token) ?: return SimpleOutcome.Rejected(PAUSED_MSG)
-    if (user.walletFrozen) return SimpleOutcome.Rejected(FROZEN_MSG)
+    if (user.walletFrozen) return SimpleOutcome.Rejected(frozenWalletText(user.walletFreezeReason))
     val doc = fsGetDoc("tasks/${task.id}", token)
     val tf = (doc as? DocFetch.Found)?.fields
     val existing = fsGetDoc("taskClaims/${TaskLogic.claimId(uid, task.id, task.repeatDaily, todayIstE())}", token)
@@ -207,7 +207,7 @@ suspend fun EarnApi.claimAutoTask(task: WebTask): SimpleOutcome {
     writes.add(updateWriteJson("users/$uid", userFields, listOf("walletBalancePaise", "taskClaimed"), true))
     writes.addAll(fundWrites(reward, "task", uid, "taskId", task.id, fund))
     val err = fsCommit(writes, token)
-    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(err)
+    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(userCommitError(err, token))
 }
 
 suspend fun EarnApi.submitTaskProof(task: WebTask, screenshotB64: String, userNote: String): SimpleOutcome {
@@ -219,7 +219,7 @@ suspend fun EarnApi.submitTaskProof(task: WebTask, screenshotB64: String, userNo
     val cfg = loadWebConfig(token)
     if (cfg.earnPaused) return SimpleOutcome.Rejected(PAUSED_MSG)
     val user = freshUser(token) ?: return SimpleOutcome.Rejected(PAUSED_MSG)
-    if (user.walletFrozen) return SimpleOutcome.Rejected(FROZEN_MSG)
+    if (user.walletFrozen) return SimpleOutcome.Rejected(frozenWalletText(user.walletFreezeReason))
     val doc = fsGetDoc("tasks/${task.id}", token)
     val tf = (doc as? DocFetch.Found)?.fields
     val today = todayIstE()
@@ -271,7 +271,7 @@ suspend fun EarnApi.submitTaskProof(task: WebTask, screenshotB64: String, userNo
     }
     writes.add(updateWriteJson("taskClaims/$claimId", claimFields, null, existing != null && existing is DocFetch.Found))
     val err = fsCommit(writes, token)
-    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(err)
+    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(userCommitError(err, token))
 }
 
 // ───────────────────────── Withdraw (WalletScreen) ─────────────────────────
@@ -283,7 +283,7 @@ suspend fun EarnApi.withdraw(upiRaw: String): SimpleOutcome {
     val uid = FirebaseApi.uid ?: return SimpleOutcome.Rejected("Please sign in again.")
     val cfg = loadWebConfig(token)
     val user = freshUser(token) ?: return SimpleOutcome.Rejected(PAUSED_MSG)
-    if (user.walletFrozen) return SimpleOutcome.Rejected(FROZEN_MSG)
+    if (user.walletFrozen) return SimpleOutcome.Rejected(frozenWalletText(user.walletFreezeReason))
     if (user.walletPaise < cfg.spin.minWithdrawPaise)
         return SimpleOutcome.Rejected("Minimum withdrawal is ₹${rupeesStr(cfg.spin.minWithdrawPaise)}.")
     val fields = mapOf(
@@ -302,7 +302,7 @@ suspend fun EarnApi.withdraw(upiRaw: String): SimpleOutcome {
             listOf("walletBalancePaise"), true)
     )
     val err = fsCommit(writes, token)
-    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(err)
+    return if (err == null) SimpleOutcome.Ok else SimpleOutcome.Rejected(userCommitError(err, token))
 }
 
 // ───────────────────────── Premium (PremiumScreen + PremiumLogic) ──────────
@@ -777,8 +777,7 @@ suspend fun EarnApi.redeemReferral(rawInput: String, cfg: WebConfig): RedeemOutc
     val err = fsCommit(writes, token)
     if (err != null) {
         val reason = when {
-            err.contains("403") || err.contains("PERMISSION") -> "REF-08"
-            err.contains("FAILED_PRECONDITION") || err.contains("ALREADY_EXISTS") || err.contains("409") -> "REF-07"
+            err == "EXISTS" -> "REF-07"
             else -> "REF-08"
         }
         logReferAttempt(uid, myEmail, code, hash, "rejected", reason, token)
