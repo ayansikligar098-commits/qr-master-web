@@ -37,8 +37,18 @@ external fun printPage()
 )
 external fun shareText(text: String): String
 
-@JsFun("(url) => { window.open(url, '_blank'); }")
-external fun openExternal(url: String)
+@JsFun("(url) => { try { const w = window.open(url, '_blank'); return !!w; } catch (e) { return false; } }")
+external fun openExternal(url: String): Boolean
+
+/**
+ * True while the user is AWAY from this page — the tab is hidden
+ * (another tab in front, e.g. a sponsor tab that just opened) or the
+ * window has lost focus. The Spin ad-step verifier uses this as the
+ * genuine signal that the user actually went to the sponsor page:
+ * no away-time, no counted ad step.
+ */
+@JsFun("() => { return document.hidden || !document.hasFocus(); }")
+external fun isPageAway(): Boolean
 
 /**
  * Starts a real browser download of a remote file (the Android APK).

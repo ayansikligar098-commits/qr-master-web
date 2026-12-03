@@ -3107,13 +3107,15 @@ fun PdfConverterScreen(state: AppState) {
 /* ---------------- 5) Spin & Earn (COIN wheel — app v51 wala hi, real engine) ---------------- */
 
 // Aam pahiye ke hisse aur rang — Android app ke CoinSpinLogic wale
-// hi (kram: 1, 5, 10, 2, 20, 15; gehre jewel rang, premium look).
-// Har hisse par sunehra sikka + sirf number banta hai — ₹ ka nishan
-// pahiye par KABHI nahi (spin ab sirf coins deta hai, 2026-12-02).
+// hi (kram: 1, 5, 10, 2, 20, 15, 100, 200; gehre jewel rang, 100/200
+// ke liye sona + kansya, premium look). Har hisse par sunehra sikka +
+// sirf number banta hai — ₹ ka nishan pahiye par KABHI nahi (spin
+// sirf coins deta hai; 100/200 durlabh hain, ~1% har ek, 2026-12-03).
 val CoinWheelSegments: List<Int> = qrmaster.web.data.CoinSpinLogic.SEGMENTS
 val CoinWheelColors = listOf(
     Color(0xFF1D4ED8), Color(0xFF047857), Color(0xFFBE123C),
-    Color(0xFF6D28D9), Color(0xFF0F766E), Color(0xFF3730A3)
+    Color(0xFF6D28D9), Color(0xFF0F766E), Color(0xFF3730A3),
+    Color(0xFFCA8A04), Color(0xFF92400E)
 )
 
 // Special Spin pahiya (100/200) — gehri kansya + sunehra, aam
@@ -3312,6 +3314,13 @@ fun SpinScreen(state: AppState) {
     var adSecondsLeft by remember { mutableStateOf(0) }
     var adBusy by remember { mutableStateOf(false) }
     var adCapReached by remember { mutableStateOf(false) }
+    // Ad-step tasdeek (2026-12-03): countdown tabhi ginati hai jab
+    // user asal me sponsor tab par raha ho. adCounting = verifier
+    // chal raha hai; adAwayMs = is step me page se door bita samay;
+    // adUserAway = is pal user sponsor tab par hai (UI sandesh ke liye).
+    var adCounting by remember { mutableStateOf(false) }
+    var adAwayMs by remember { mutableStateOf(0) }
+    var adUserAway by remember { mutableStateOf(false) }
     var resultCoinWin by remember { mutableStateOf(false) }
     // Pahiya abhi Special mode me hai kya (100/200 wala kansya pahiya).
     var wheelSpecial by remember { mutableStateOf(false) }
@@ -3446,9 +3455,13 @@ fun SpinScreen(state: AppState) {
         }
     }
 
-    fun openSponsored() {
-        val url = snapshot?.cfg?.coins?.adSpinSmartlinkUrl?.takeIf { it.isNotBlank() } ?: return
-        try { openExternal(url) } catch (e: Exception) { }
+    // Sponsor tab kholo — asal me khula ya nahi, wohi jawab lautao.
+    // Pehle ye jawab fek diya jata tha: popup block ho jaye to bhi
+    // countdown chal padta tha aur step gin liya jata tha, jabki
+    // user ne koi ad dekha hi nahi (Ayan ki shikayat, 2026-12-03).
+    fun openSponsored(): Boolean {
+        val url = snapshot?.cfg?.coins?.adSpinSmartlinkUrl?.takeIf { it.isNotBlank() } ?: return false
+        return try { openExternal(url) } catch (e: Exception) { false }
     }
 
     // Countdown khatm — chal raha step server par poora karo.
@@ -3488,9 +3501,17 @@ fun SpinScreen(state: AppState) {
         }
     }
 
-    // Watch-Ads-&-Spin shuru: server token + sponsor tab + countdown.
+    // Watch-Ads-&-Spin shuru: PEHLE sponsor tab (click ke gesture ke
+    // andar — network ke baad kholne par browser use popup samajh kar
+    // rok deta tha), tab khule tabhi server token + tasdeek-wala
+    // countdown. Tab na khule to na token, na ginati — sirf saaf
+    // sandesh ki pop-ups allow karke dobara koshish kare.
     fun startAdFlow() {
         if (adBusy || spinning) return
+        if (!openSponsored()) {
+            state.toast("The sponsor page could not be opened — please allow pop-ups for Kitnook, then try again.")
+            return
+        }
         adBusy = true
         scope.launch {
             val r = CoinsApi.adStart()
@@ -3503,18 +3524,43 @@ fun SpinScreen(state: AppState) {
             }
             adToken = r.str("token")
             adStepDone = 0
-            openSponsored()
             adSecondsLeft = 15
+            adCounting = true
         }
     }
 
-    LaunchedEffect(adSecondsLeft) {
-        if (adSecondsLeft > 0) {
-            delay(1000)
-            val next = adSecondsLeft - 1
-            adSecondsLeft = next
-            if (next == 0) completeAdStep()
+    // Tasdeek na mile to step GINA NAHI jata: token yahi chhod do
+    // (server par woh khud expire ho jayega, adStep kabhi call nahi
+    // hota — isiliye koi count nahi badhta).
+    fun failAdStep() {
+        adToken = null
+        adStepDone = 0
+        adSecondsLeft = 0
+        adUserAway = false
+        state.toast("Ad step not counted — the sponsor page was not open long enough. Please keep it open for the full time, then try again.")
+    }
+
+    // Tasdeek-wala countdown (2026-12-03): 15 second ka timer sirf
+    // ghadi nahi hai — har 200ms par asal signal naapa jata hai ki
+    // user is page se door (sponsor tab par) hai ya nahi. Kul door-
+    // samay 10 second se kam raha to step poora NAHI hota: bina ad
+    // dekhe ginati badhna hi asal bug tha (timer andha chalta tha,
+    // sponsor tab khule ya na khule, step gin liya jata tha).
+    LaunchedEffect(adCounting) {
+        if (!adCounting) return@LaunchedEffect
+        adAwayMs = 0
+        var elapsed = 0
+        while (elapsed < 15000) {
+            delay(200)
+            elapsed += 200
+            val away = try { isPageAway() } catch (e: Exception) { false }
+            adUserAway = away
+            if (away) adAwayMs += 200
+            adSecondsLeft = 15 - elapsed / 1000
         }
+        adCounting = false
+        adUserAway = false
+        if (adAwayMs >= 10000) completeAdStep() else failAdStep()
     }
 
     val snap = snapshot
@@ -3749,24 +3795,6 @@ fun SpinScreen(state: AppState) {
                                     coinCfg.webSpinAdEnabled &&
                                     coinCfg.adSpinSmartlinkUrl.isNotBlank()
                                 when {
-                                    qrmaster.web.data.CoinSpinLogic.capReached(snap?.spinCoinsToday ?: 0) -> {
-                                        // Roz ki 20-coin seema poori — spin
-                                        // kharch NAHI hota, pahiya bhi
-                                        // NAHI ghumta (app parity).
-                                        Button(
-                                            onClick = {},
-                                            enabled = false,
-                                            shape = RoundedCornerShape(11.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                                        ) {
-                                            Text("Today's Coin Limit Reached", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                        }
-                                        Text(
-                                            "You have earned today's spin coins. More coins tomorrow!",
-                                            fontSize = 12.sp, color = MutedText
-                                        )
-                                    }
                                     adToken != null -> {
                                         // Ad pravah chal raha hai.
                                         if (adSecondsLeft > 0) {
@@ -3783,14 +3811,21 @@ fun SpinScreen(state: AppState) {
                                                 )
                                             }
                                             Text(
-                                                "Sponsor ka page khul gaya hai — 15 second rukiye, phir ye step poora hoga.",
+                                                if (adUserAway)
+                                                    "You are on the sponsor page — stay there until the timer ends."
+                                                else
+                                                    "The sponsor page is open in a new tab — go to it and stay there until the timer ends. This step counts only while you are on it.",
                                                 fontSize = 12.sp, color = MutedText
                                             )
                                         } else if (adStepDone == 1) {
                                             Button(
                                                 onClick = {
-                                                    openSponsored()
-                                                    adSecondsLeft = 15
+                                                    if (openSponsored()) {
+                                                        adSecondsLeft = 15
+                                                        adCounting = true
+                                                    } else {
+                                                        state.toast("The sponsor page could not be opened — please allow pop-ups for Kitnook, then try again.")
+                                                    }
                                                 },
                                                 enabled = !adBusy,
                                                 shape = RoundedCornerShape(11.dp),
