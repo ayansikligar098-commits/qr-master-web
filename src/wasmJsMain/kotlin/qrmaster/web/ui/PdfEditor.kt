@@ -1222,7 +1222,7 @@ fun PdfEditorScreen(state: AppState) {
                             var released = false
                             while (!released) {
                                 val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull() ?: break
+                                val ch = ev.changes.firstOrNull() ?: continue
                                 val (cx, cy) = toPt(ch.position)
                                 when (ev.type) {
                                     PointerEventType.Move -> {
@@ -1822,7 +1822,7 @@ fun PdfEditorScreen(state: AppState) {
                             var done = false
                             while (!done) {
                                 val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull() ?: break
+                                val ch = ev.changes.firstOrNull() ?: continue
                                 when (ev.type) {
                                     PointerEventType.Move -> curStroke = curStroke + ((ch.position.x / size.width) to (ch.position.y / size.height))
                                     PointerEventType.Release -> { done = true; if (curStroke.size > 1) sigStrokes = sigStrokes + listOf(curStroke); curStroke = emptyList() }
