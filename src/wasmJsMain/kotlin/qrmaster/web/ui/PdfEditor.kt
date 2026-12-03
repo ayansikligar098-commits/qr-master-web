@@ -317,7 +317,13 @@ fun PdfEditorScreen(state: AppState) {
     var selectedId by remember { mutableStateOf<Int?>(null) }
     var nextId by remember { mutableStateOf(1) }
     var zoom by remember { mutableStateOf(1f) }
-    var zoomMode by remember { mutableStateOf("page") } // "page" (default) | "width" | "manual"
+    var zoomMode by remember { mutableStateOf("page") } // "page" | "width" | "manual"
+    // Default mode screen ki chaudi par nirbhar hai (neeche workspace me
+    // set hota hai): tang screen par "width" (panna poori chaudi me),
+    // badi screen par "page" (poora panna ek saath). Ek baar user khud
+    // koi zoom button daba de to ye flag uske faisle ko default se
+    // badalne nahi deta.
+    var zoomTouched by remember { mutableStateOf(false) }
     var vpSize by remember { mutableStateOf(IntSize.Zero) } // measured page-viewport size, px
     val vScroll = rememberScrollState() // hoisted: page switches scroll back to the top
     var propsOpen by remember { mutableStateOf(false) } // Properties panel: on demand (selection / toggle), never permanent
@@ -1468,10 +1474,26 @@ fun PdfEditorScreen(state: AppState) {
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
               val wide = maxWidth >= 980.dp
+              val narrowVp = maxWidth < 640.dp
               // Mobile par thumbnails rail khula rakhne se page ki chaudi
               // ~95dp hi bachti thi (zoom 16%) — tang screen par rail band
               // shuru ho; user bottom bar ke "Pages" se khol sakta hai.
               LaunchedEffect(wide) { if (!railInitDone) { railOpen = wide; railInitDone = true } }
+              // DEFAULT ZOOM (Ayan ki photo, 3 Dec 2026): mobile par
+              // "Fit Page" default se A4 panna viewport ki kam unchai me
+              // poora fit hone ke chakkar me ~26% zoom par thumbnail
+              // jaisa dikhta tha — na text padha jata, na signature
+              // sahi jagah lagta. Har aam mobile PDF viewer ki tarah
+              // tang screen par default ab FIT WIDTH hai: panna poori
+              // uplabdh chaudi me khulta hai, lamba panna scroll se
+              // poora dikhta hai. Badi screen (shop PC) par purana
+              // Fit Page default hi rahega (Ayan ka 28 Nov order —
+              // wahan viewport bada hai, poora panna ek saath sahi
+              // dikhta hai). User ne khud zoom chhua ho to default
+              // uske faisle ko nahi badalta.
+              LaunchedEffect(narrowVp) {
+                  if (!zoomTouched) zoomMode = if (narrowVp) "width" else "page"
+              }
               // Full editor workspace (owner's order): opening a PDF opens
               // a real edit page — a full-width toolbar on top, page
               // thumbnails on the left, the page itself large and centred.
@@ -1849,6 +1871,7 @@ fun PdfEditorScreen(state: AppState) {
                                 // a plain wheel keeps scrolling the page.
                                 val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                                 if (ev.keyboardModifiers.isCtrlPressed && dy != 0f) {
+                                    zoomTouched = true
                                     zoomMode = "manual"
                                     zoom = (zoom * if (dy < 0f) 1.12f else 0.89f).coerceIn(0.05f, 4f)
                                     ev.changes.forEach { it.consume() }
@@ -1859,15 +1882,13 @@ fun PdfEditorScreen(state: AppState) {
                         val vpH = maxHeight
                         val densityNow = LocalDensity.current
                         // Zoom is computed from the MEASURED viewport size.
-                        // Default = Fit Page (Ayan's order, 28 Nov 2026,
-                        // Smallpdf behaviour): the WHOLE page sits inside
-                        // the visible viewport on load — no scrolling to
-                        // see the bottom. The previous Fit-to-Width default
-                        // opened an A4 page at ~103% on his shop PC, so
-                        // only the top ~60% showed and the rest ran far
-                        // below the fold (his photos, 28 Nov 2026). Fit
-                        // Width stays one tap away in the bottom bar for
-                        // anyone who wants the page large and scrolling.
+                        // Default mode chaudi par hai (upar LaunchedEffect
+                        // dekho): badi screen par Fit Page (Ayan's order,
+                        // 28 Nov 2026 — shop PC par poora panna ek saath,
+                        // neeche bhaaga hua nahi), tang/mobile screen par
+                        // Fit Width (3 Dec 2026 — wahan Fit Page panno ko
+                        // ~26% zoom par thumbnail bana deta tha). Dono
+                        // mode bottom bar me ek tap par badle jate hain.
                         LaunchedEffect(vpSize, current, dims[current], zoomMode) {
                             val d = dims[current]
                             if (d != null && d.first > 0f && d.second > 0f &&
@@ -1895,10 +1916,17 @@ fun PdfEditorScreen(state: AppState) {
                         if (busy) CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.align(Alignment.Center))
                     }
                     Spacer(Modifier.height(8.dp))
-                    // ── bottom bar (scrolls sideways on narrow screens
-                    // instead of clipping the zoom controls) ──
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    // ── bottom bar ──
+                    // Zoom controls aur page-nav alag hisso me rakhe
+                    // hain taaki dono layouts (wide = ek scrollable row,
+                    // narrow = do fixed panktiyaan) unhi ko istemal
+                    // karein. Narrow par pehle saare controls EK
+                    // side-scroll row me the — zoom/Fit wale button
+                    // scroll ke peeche chhup jate the aur aam user ko
+                    // milte hi nahi the (Ayan ki photo, 3 Dec 2026).
+                    // Ab narrow par zoom wali puri patti dusri line me
+                    // BINA scroll ke hamesha saamne dikhti hai.
+                    val pageNavBtns: @Composable () -> Unit = {
                         OutlinedButton(onClick = { if (current > 0) { current--; selectedId = null; if (previews[current] == null) renderCurrent() } },
                             enabled = current > 0) { Text("‹ Prev", fontSize = 12.5.sp) }
                         Spacer(Modifier.width(10.dp))
@@ -1906,15 +1934,34 @@ fun PdfEditorScreen(state: AppState) {
                         Spacer(Modifier.width(10.dp))
                         OutlinedButton(onClick = { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } },
                             enabled = current < pages.size - 1) { Text("Next ›", fontSize = 12.5.sp) }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { railOpen = !railOpen }) { Text("Pages", fontSize = 12.5.sp, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
-                        TextButton(onClick = { propsOpen = !propsOpen }) { Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
-                        TextButton(onClick = { zoomMode = "manual"; zoom = max(0.1f, zoom - 0.1f) }) { Text("−", fontSize = 16.sp) }
+                    }
+                    val zoomBtns: @Composable () -> Unit = {
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = max(0.1f, zoom - 0.1f) }) { Text("−", fontSize = 16.sp) }
                         Text("${(zoom * 100).toInt()}%", fontSize = 12.5.sp, color = NavyText)
-                        TextButton(onClick = { zoomMode = "manual"; zoom = min(4f, zoom + 0.1f) }) { Text("+", fontSize = 16.sp) }
-                        TextButton(onClick = { zoomMode = "manual"; zoom = 1f }) { Text("100%", fontSize = 12.5.sp) }
-                        TextButton(onClick = { zoomMode = "width" }) { Text("Fit Width", fontSize = 12.5.sp, fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) }
-                        TextButton(onClick = { zoomMode = "page" }) { Text("Fit Page", fontSize = 12.5.sp, fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = min(4f, zoom + 0.1f) }) { Text("+", fontSize = 16.sp) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = 1f }) { Text("100%", fontSize = 12.5.sp) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "width" }) { Text("Fit Width", fontSize = 12.5.sp, fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "page" }) { Text("Fit Page", fontSize = 12.5.sp, fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) }
+                    }
+                    if (narrowVp) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            pageNavBtns()
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { railOpen = !railOpen }) { Text("Pages", fontSize = 12.5.sp, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
+                            TextButton(onClick = { propsOpen = !propsOpen }) { Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            zoomBtns()
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                            pageNavBtns()
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { railOpen = !railOpen }) { Text("Pages", fontSize = 12.5.sp, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
+                            TextButton(onClick = { propsOpen = !propsOpen }) { Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
+                            zoomBtns()
+                        }
                     }
                 }
                     // Properties is ON DEMAND on wide screens too (Ayan,
