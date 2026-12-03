@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1889,7 +1890,7 @@ fun QrGeneratorScreen(state: AppState) {
                                                         bgArgb,
                                                         styles[styleIndex]
                                                     )
-                                                    downloadPngBase64("qr-master-qr.png", Base64.encode(png))
+                                                    downloadPngBase64("kitnook-qr.png", Base64.encode(png))
                                                     state.logActivity("QR downloaded — ${content.take(24)}")
                                                     recordHistory("QR Generator", "QR code downloaded", content.take(48))
                                                     state.toast("QR downloaded")
@@ -2106,11 +2107,15 @@ fun PdfConverterScreen(state: AppState) {
         }
     }
 
+    val hubListState = rememberLazyListState()
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
         } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
+            // mobile par workspace grid ke ~5000px neeche hota hai —
+            // deep-link par use pehli screen me lao (upload upar niyam)
+            try { if (window.innerWidth < 640) hubListState.scrollToItem(3) } catch (e: Exception) {}
         } else {
             selectedTool = "Merge PDF"
         }
@@ -2201,7 +2206,8 @@ fun PdfConverterScreen(state: AppState) {
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        state = hubListState
     ) {
         item { Spacer(Modifier.height(2.dp)) }
         item { PageHeader(IconKind.Pdf, "PDF Converter", "Convert, edit and manage your PDF files — everything runs in your browser.") }

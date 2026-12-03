@@ -369,7 +369,7 @@ fun BarcodeScreen(state: AppState) {
                                         val mx = (x - margin) / modulePx
                                         if (y in 25..164 && mx in enc.modules.indices && enc.modules[mx] == '1') 0 else 255
                                     }
-                                    downloadPngBase64("qr-master-barcode.png", b64Encode(png))
+                                    downloadPngBase64("kitnook-barcode.png", b64Encode(png))
                                     recordHistory("Barcode", "$kind barcode", enc.displayText)
                                     state.toast("Barcode downloaded")
                                 },
