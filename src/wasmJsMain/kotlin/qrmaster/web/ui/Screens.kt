@@ -956,7 +956,7 @@ fun HomeToolCard(t: ToolCardDef, onClick: () -> Unit) {
 fun HeroBanner(state: AppState) {
     var heroQuery by remember { mutableStateOf("") }
     val heroQr = remember {
-        try { QrCode.encodeText("https://kitnook.pages.dev/", QrEcc.MEDIUM) }
+        try { QrCode.encodeText("https://kitnook.xyz/", QrEcc.MEDIUM) }
         catch (e: Exception) { null }
     }
     BoxWithConstraints(
