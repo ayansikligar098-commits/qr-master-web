@@ -647,7 +647,15 @@ fun DesktopShell(state: AppState) {
 
 @Composable
 fun MobileShell(state: AppState) {
+    // PDF Editor focus mode (Ayan, 3 Dec 2026): editor khula ho to
+    // shell ki bheed (top bar, pills, bottom nav) hat jati hai taaki
+    // page ko screen ki zyada se zyada unchai mile aur poora page ek
+    // saath dikhe (Smallpdf jaisa). Editor ke andar apni patli patti
+    // (wapas + file naam + Download) hai. Editor se bahar aate hi
+    // shell wapas aa jata hai; desktop shell bilkul alag hai.
+    val editorFocus = state.screen == Screen.PdfEditor
     Column(Modifier.fillMaxSize()) {
+        if (!editorFocus) {
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -681,9 +689,11 @@ fun MobileShell(state: AppState) {
             }
         }
         MobilePillsRow(state)
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ScreenContent(state)
         }
+        if (!editorFocus) {
         NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
             val items = listOf(
                 Triple(Screen.Dashboard, IconKind.Home, "Home"),
@@ -707,6 +717,7 @@ fun MobileShell(state: AppState) {
                     label = { Text(label, fontSize = 11.sp) }
                 )
             }
+        }
         }
     }
 }

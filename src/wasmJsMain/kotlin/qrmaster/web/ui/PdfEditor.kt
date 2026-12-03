@@ -45,6 +45,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,6 +115,16 @@ import kotlin.math.min
 
 @JsFun("(argsJson) => { window.__qmEditorExport(argsJson); }")
 external fun editorExportStart(argsJson: String)
+
+/**
+ * Mobile editor focus mode: hides the shell's top ad bar (the
+ * `qm-ads-off` class the bar's own close button uses) so the page
+ * gets the height. If the user had already closed the bar
+ * themselves, the class is left alone both ways — the data
+ * attribute marks the class as OURS, and only ours is removed.
+ */
+@JsFun("(on) => { var r = document.documentElement; if (on) { if (!r.classList.contains('qm-ads-off')) { r.classList.add('qm-ads-off'); r.setAttribute('data-qm-editor-ads', '1'); } } else if (r.getAttribute('data-qm-editor-ads') === '1') { r.classList.remove('qm-ads-off'); r.removeAttribute('data-qm-editor-ads'); } }")
+external fun editorAdsOff(on: Boolean)
 
 @JsFun("(k) => { return window.__qmStoreGet ? window.__qmStoreGet(k) : ''; }")
 external fun storeGet(k: String): String
@@ -1625,12 +1637,28 @@ fun PdfEditorScreen(state: AppState) {
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stackedHeader = maxWidth < 640.dp
+            // Shell ki chaudi (< 760 dp = mobile shell) par ad bar bhi
+            // focus mode me chhup jata hai; badi screen par sab jaisa
+            // hai waisa (Ayan ka desktop order).
+            val shellNarrow = maxWidth < 760.dp
+            DisposableEffect(shellNarrow) {
+                editorAdsOff(shellNarrow)
+                onDispose { editorAdsOff(false) }
+            }
             Column {
                 // PDF khuli ho aur screen tang ho to title wali line
                 // chhod do — page ko zyada unchai mile (mobile par
                 // viewport bahut chhota pad jata tha, zoom 16%).
                 if (!stackedHeader || pages.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (stackedHeader) {
+                            // Mobile focus mode me shell ka nav chhupa
+                            // hai — khaali haalat se bahar nikalne ka
+                            // raasta yahi wapas wala nishan hai.
+                            TextButton(onClick = {
+                                state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools)
+                            }) { Text("‹", fontSize = 20.sp, color = NavyText) }
+                        }
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(PurplePrimary),
                             contentAlignment = Alignment.Center) {
                             QrIcon(IconKind.Edit, Color.White, size = 22.dp)
@@ -1647,8 +1675,25 @@ fun PdfEditorScreen(state: AppState) {
                     }
                 }
                 if (pages.isNotEmpty() && stackedHeader) {
-                    Row(Modifier.fillMaxWidth()) {
-                        EditorHeaderButtons(openNewPdf, { download() }, busy)
+                    // Mobile focus mode ki patli patti (Ayan, 3 Dec
+                    // 2026): sirf wapas + file ka naam + Open + Download
+                    // — baaki poori unchai page ki. File chip wali
+                    // alag line tang screen par nahi aati (naam yahin
+                    // hai), isliye page ko ek aur line milti hai.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools)
+                        }) { Text("‹ Tools", fontSize = 12.5.sp) }
+                        Text(fileName, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                            color = NavyText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = openNewPdf) { Text("Open", fontSize = 12.5.sp) }
+                        Button(onClick = { download() }, enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                            shape = RoundedCornerShape(10.dp)) {
+                            if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(14.dp))
+                            else Text("Download", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        }
                     }
                 }
             }
@@ -1696,20 +1741,22 @@ fun PdfEditorScreen(state: AppState) {
               // ~95dp hi bachti thi (zoom 16%) — tang screen par rail band
               // shuru ho; user bottom bar ke "Pages" se khol sakta hai.
               LaunchedEffect(wide) { if (!railInitDone) { railOpen = wide; railInitDone = true } }
-              // DEFAULT ZOOM (Ayan ki photo, 3 Dec 2026): mobile par
-              // "Fit Page" default se A4 panna viewport ki kam unchai me
-              // poora fit hone ke chakkar me ~26% zoom par thumbnail
-              // jaisa dikhta tha — na text padha jata, na signature
-              // sahi jagah lagta. Har aam mobile PDF viewer ki tarah
-              // tang screen par default ab FIT WIDTH hai: panna poori
-              // uplabdh chaudi me khulta hai, lamba panna scroll se
-              // poora dikhta hai. Badi screen (shop PC) par purana
-              // Fit Page default hi rahega (Ayan ka 28 Nov order —
-              // wahan viewport bada hai, poora panna ek saath sahi
-              // dikhta hai). User ne khud zoom chhua ho to default
-              // uske faisle ko nahi badalta.
+              // DEFAULT ZOOM (Ayan ke orders, 3 Dec 2026 — 11:23 +
+              // 11:25 IST, purana Fit-Width wala faisla RADD): har
+              // screen par default FIT PAGE hai — poora panna ek
+              // saath, chaaron kinare ke saath, Smallpdf ki tarah.
+              // Mobile par isiliye focus mode hai (upar shell ki
+              // bheed gayab) taaki panne ko itni unchai mile ki fit
+              // kaam ka rahe. Fit hamesha USI page ke apne naap
+              // (dims) se banta hai: portrait panna portrait dabbe
+              // me poora, chauda (landscape) panna bhi portrait
+              // screen ke andar poora fit — upar-neeche khaali jagah
+              // chalegi, panna kabhi katega nahi aur editor khud
+              // kabhi landscape nahi hoga. Fit Width sirf user ke
+              // khud chunne par (neeche button hai). User ne khud
+              // zoom chhua ho to default uske faisle ko nahi badalta.
               LaunchedEffect(narrowVp) {
-                  if (!zoomTouched) zoomMode = if (narrowVp) "width" else "page"
+                  if (!zoomTouched) zoomMode = "page"
               }
               // Full editor workspace (owner's order): opening a PDF opens
               // a real edit page — a full-width toolbar on top, page
@@ -1727,15 +1774,19 @@ fun PdfEditorScreen(state: AppState) {
               Box(Modifier.fillMaxSize()) {
               Column(Modifier.fillMaxSize()) {
                 // ── workspace toolbar (full width) ──
-                    // file chip
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        QrIcon(IconKind.Pdf, Color(0xFFDC2626), size = 18.dp)
-                        Spacer(Modifier.width(7.dp))
-                        Text(fileName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = NavyText, maxLines = 1)
-                        Spacer(Modifier.width(8.dp))
-                        Text("${pages.size} pages", fontSize = 12.sp, color = MutedText)
+                    // file chip — tang screen par naam upar wali patli
+                    // patti me hi hai, yahan dohrane se page ki ek line
+                    // aur jaati thi; badi screen par jaisa tha waisa.
+                    if (!narrowVp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            QrIcon(IconKind.Pdf, Color(0xFFDC2626), size = 18.dp)
+                            Spacer(Modifier.width(7.dp))
+                            Text(fileName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = NavyText, maxLines = 1)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${pages.size} pages", fontSize = 12.sp, color = MutedText)
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Spacer(Modifier.height(8.dp))
                     // tabs (Fill Form appears only when the open PDF
                     // actually has fillable form fields)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2106,13 +2157,13 @@ fun PdfEditorScreen(state: AppState) {
                         val vpH = maxHeight
                         val densityNow = LocalDensity.current
                         // Zoom is computed from the MEASURED viewport size.
-                        // Default mode chaudi par hai (upar LaunchedEffect
-                        // dekho): badi screen par Fit Page (Ayan's order,
-                        // 28 Nov 2026 — shop PC par poora panna ek saath,
-                        // neeche bhaaga hua nahi), tang/mobile screen par
-                        // Fit Width (3 Dec 2026 — wahan Fit Page panno ko
-                        // ~26% zoom par thumbnail bana deta tha). Dono
-                        // mode bottom bar me ek tap par badle jate hain.
+                        // Default har jagah Fit Page hai (Ayan ke orders,
+                        // 3 Dec 2026): poora panna ek saath dikhe — fit
+                        // usi page ke apne dims se banta hai, isliye
+                        // chauda (landscape) panna bhi portrait screen
+                        // me poora sama jata hai (kata kabhi nahi).
+                        // Fit Width user khud bottom bar se chun sakta
+                        // hai; mode wahi se ek tap par badalta hai.
                         LaunchedEffect(vpSize, current, dims[current], zoomMode) {
                             val d = dims[current]
                             if (d != null && d.first > 0f && d.second > 0f &&
