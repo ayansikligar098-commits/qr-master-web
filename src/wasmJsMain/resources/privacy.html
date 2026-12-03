@@ -6,19 +6,25 @@
 <title>Privacy Policy — Kitnook</title>
 <meta name="description" content="Privacy Policy for the Kitnook Android app and this website.">
 <style>
-    :root { --blue: #2563EB; --navy: #0A2A6C; --ink: #0E1B33; --muted: #43536E; --bg: #F4F7FD; }
+    :root { --blue: #2563EB; --navy: #0A2A6C; --ink: #0E1B33; --muted: #43536E; --bg: #F4F7FD;
+            --card: #fff; --back-border: #C9D8F5; --card-border: #E1EAF9; --back-hover: #EFF4FF; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--ink);
            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.65; }
     .wrap { max-width: 820px; margin: 0 auto; padding: 28px 18px 56px; }
     .back { display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px;
-            border: 1px solid #C9D8F5; border-radius: 999px; background: #fff; color: var(--blue);
+            border: 1px solid var(--back-border); border-radius: 999px; background: var(--card); color: var(--blue);
             font-weight: 600; font-size: 14px; text-decoration: none; }
-    .card { background: #fff; border: 1px solid #E1EAF9; border-radius: 18px;
+    .back:hover { background: var(--back-hover); }
+    .back:active { background: var(--back-hover); transform: translateY(1px); }
+    .back:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .back:disabled, .back[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+    @media (prefers-reduced-motion: reduce) { .back:active { transform: none; } }
+    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px;
             padding: 30px 28px; margin-top: 18px; box-shadow: 0 8px 30px rgba(10,42,108,.06); }
     h1 { color: var(--navy); font-size: 30px; margin: 0 0 6px; }
     h2 { color: var(--navy); font-size: 19px; margin: 28px 0 8px; }
-    p, li { color: var(--muted); font-size: 15px; }
+    p, li { color: var(--muted); font-size: 15px; max-width: 65ch; }
     .updated { color: var(--muted); font-size: 13.5px; margin: 0 0 8px; }
     ul { padding-left: 20px; }
     a { color: var(--blue); }
@@ -32,19 +38,19 @@
         <p class="updated">Kitnook — Android app and this website. Last updated: 16 November 2026.</p>
 
         <h2>What Kitnook is</h2>
-        <p>Kitnook is a tools app and website (QR makers and scanner, document scanner, PDF and photo tools) with optional user accounts, an optional paid Premium plan, and an optional rewards wallet. The same account works in the app and on this website. Most tools work without an account; wallet, Premium and reward features need a free account.</p>
+        <p style="max-width:65ch">Kitnook is a tools app and website (QR makers and scanner, document scanner, PDF and photo tools) with optional user accounts, an optional paid Premium plan, and an optional rewards wallet. The same account works in the app and on this website. Most tools work without an account; wallet, Premium and reward features need a free account.</p>
 
         <h2>Your files stay on your device</h2>
         <p>The PDF, photo and scanner tools work on your own phone/computer. The files you open in a tool are not uploaded to any server and we cannot see them. A file leaves your device only if you yourself download, share or send it somewhere.</p>
 
         <h2>Account information</h2>
-        <p>If you create an account, we store your name and email address so you can sign in and use account features such as Wallet, Premium and Support, using Google Firebase (Authentication and Cloud Firestore). Passwords are handled by Firebase Authentication — we never see or store your plain password. If you sign in with Google, Google shares your name and email with us for the account.</p>
+        <p style="max-width:65ch">If you create an account, we store your name and email address so you can sign in and use account features such as Wallet, Premium and Support, using Google Firebase (Authentication and Cloud Firestore). Passwords are handled by Firebase Authentication — we never see or store your plain password. If you sign in with Google, Google shares your name and email with us for the account.</p>
 
         <h2>Wallet, Premium and rewards</h2>
-        <p>Your wallet balance, premium status, spin and bonus history, task rewards and withdrawal requests are stored in our secure database (Google Cloud Firestore) so your balance and history stay correct across the app. Premium is paid by you in your own UPI app; we receive only the UTR number and the screenshot you choose to submit for verification. We never receive your bank or card details. Rewards are promotional and are credited only to the in-app wallet. Withdrawals are available from ₹10 and are paid after review.</p>
+        <p style="max-width:65ch">Your wallet balance, premium status, spin and bonus history, task rewards and withdrawal requests are stored in our secure database (Google Cloud Firestore) so your balance and history stay correct across the app. Premium is paid by you in your own UPI app; we receive only the UTR number and the screenshot you choose to submit for verification. We never receive your bank or card details. Rewards are promotional and are credited only to the in-app wallet. Withdrawals are available from ₹10 and are paid after review.</p>
 
         <h2>Camera and on-device processing</h2>
-        <p>The camera is used only for scanning QR codes and documents. Document scanning, text recognition (OCR), face detection and photo processing run on your device. Scanned documents — including ID cards — are stored in the app's private storage on your phone and are not uploaded to any server. A document leaves your phone only when you yourself choose to share or export it.</p>
+        <p style="max-width:65ch">The camera is used only for scanning QR codes and documents. Document scanning, text recognition (OCR), face detection and photo processing run on your device. Scanned documents — including ID cards — are stored in the app's private storage on your phone and are not uploaded to any server. A document leaves your phone only when you yourself choose to share or export it.</p>
 
         <h2>Data stored on your phone</h2>
         <p>Your QR history, scanned documents, app settings and sign-in session are stored locally on your device. You can delete history items and documents at any time from inside the app.</p>

@@ -276,6 +276,8 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "PDF to Word" -> "pdf-to-word"
         "PDF to Text" -> "pdf-to-text"
         "Unlock PDF" -> "unlock-pdf"
+        "Protect PDF" -> "protect-pdf"
+        "Scan to Text" -> "scan-to-text"
         else -> "pdf-converter"
     }
     Screen.PdfEditor -> "pdf-editor"
@@ -320,6 +322,12 @@ private fun slugOf(state: AppState): String = when (state.screen) {
 }
 
 
+/** Kul tool ginti asal catalogue se — ginti kabhi purani nahi padti
+ *  (haath se likhi "39" asal 42 se peeche reh gayi thi, 2026-12-03). */
+private fun totalToolCount(): Int =
+    qrCatalog().size + pdfCatalog().size + imageCatalog().size +
+        converterCatalog().size + fileCatalog().size + earnCatalog().size
+
 /** SEO: har route ka apna title + description. slugOf ke slug se
  *  milta hai; App() ka URL-sync effect har navigation par
  *  setPageMeta() se document.title, meta description, canonical
@@ -327,8 +335,8 @@ private fun slugOf(state: AppState): String = when (state.screen) {
  *  share previews ko har page ka sahi parichay mile. */
 private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "" -> "Kitnook — Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook — Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn — all your tools in one place."
-    "all-tools" -> "All 39 Tools — Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
-    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "16 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
+    "all-tools" -> "All ${totalToolCount()} Tools — Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
+    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "17 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
     "image-tools" -> "Image Tools — Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
     "premium" -> "Kitnook Premium — Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
     "about" -> "About Kitnook — All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place — fast, free and easy for everyone."
@@ -1053,7 +1061,7 @@ fun SiteFooter() {
                         .background(Color.White.copy(alpha = 0.10f))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
-                    Text("39 Tools · 6 Categories", color = Color(0xFFC7D8FB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${totalToolCount()} Tools · ${megaCategories(state).size} Categories", color = Color(0xFFC7D8FB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             FooterColumn(

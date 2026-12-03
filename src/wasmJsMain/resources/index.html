@@ -34,16 +34,16 @@
         #qm-drop-overlay {
             display: none;
             position: fixed; inset: 0; z-index: 99999;
-            background: rgba(37, 99, 235, 0.10);
+            background: var(--qm-drop-tint);
             pointer-events: none;
         }
         #qm-drop-overlay .qm-drop-box {
             position: absolute; inset: 22px;
-            border: 3px dashed #2563EB; border-radius: 22px;
-            background: rgba(255, 255, 255, 0.88);
+            border: 3px dashed var(--qm-blue); border-radius: 22px;
+            background: var(--qm-drop-box-bg);
             display: flex; align-items: center; justify-content: center;
             font-family: 'Segoe UI', Arial, sans-serif;
-            color: #5B21B6; font-size: 26px; font-weight: 700;
+            color: var(--qm-violet); font-size: 26px; font-weight: 700;
             text-align: center; padding: 24px;
         }
 
@@ -54,7 +54,15 @@
            the app and pushes it down — it never covers the website.
            Closing it (x) sets --qm-ad-h to 0 and the app takes the
            full height back. */
-        :root { --qm-ad-h: 106px; }
+        :root { --qm-ad-h: 106px;
+            --qm-drop-tint: rgba(37, 99, 235, 0.10);
+            --qm-drop-box-bg: rgba(255, 255, 255, 0.88);
+            --qm-blue: #2563EB; --qm-violet: #5B21B6;
+            --qm-surface: #ffffff; --qm-border-soft: #E5E0F5;
+            --qm-close-bg: rgba(91, 33, 182, 0.08);
+            --qm-close-bg-hover: rgba(91, 33, 182, 0.18);
+            --qm-close-bg-active: rgba(91, 33, 182, 0.28);
+            --qm-label: #9B93B8; }
         @media (max-width: 760px) { :root { --qm-ad-h: 64px; } }
         #qm-app {
             position: fixed; left: 0; right: 0;
@@ -65,7 +73,7 @@
         #qm-adbar {
             position: fixed; left: 0; right: 0; top: 0;
             height: var(--qm-ad-h);
-            background: #ffffff; border-bottom: 1px solid #E5E0F5;
+            background: var(--qm-surface); border-bottom: 1px solid var(--qm-border-soft);
             box-shadow: 0 2px 12px rgba(60, 20, 120, 0.08);
             display: flex; align-items: center; justify-content: center;
             z-index: 99990;
@@ -74,17 +82,21 @@
         .qm-ad-close {
             position: absolute; top: 2px; right: 6px;
             width: 22px; height: 22px; border: none; border-radius: 50%;
-            background: rgba(91, 33, 182, 0.08); color: #5B21B6;
+            background: var(--qm-close-bg); color: var(--qm-violet);
             font-size: 15px; line-height: 22px; text-align: center;
             cursor: pointer; padding: 0; z-index: 2;
         }
-        .qm-ad-close:hover { background: rgba(91, 33, 182, 0.18); }
+        .qm-ad-close:hover { background: var(--qm-close-bg-hover); }
+        .qm-ad-close:active { background: var(--qm-close-bg-active); transform: translateY(1px); }
+        .qm-ad-close:focus-visible { outline: 2px solid var(--qm-violet); outline-offset: 1px; }
+        .qm-ad-close:disabled { opacity: 0.6; cursor: not-allowed; }
+        @media (prefers-reduced-motion: reduce) { .qm-ad-close:active { transform: none; } }
         #qm-native-card {
             position: fixed; right: 12px;
             bottom: 12px;
             width: min(350px, calc(100vw - 24px));
             max-height: min(430px, 60vh); overflow-y: auto;
-            background: #ffffff; border: 1px solid #E5E0F5; border-radius: 12px;
+            background: var(--qm-surface); border: 1px solid var(--qm-border-soft); border-radius: 12px;
             box-shadow: 0 8px 28px rgba(60, 20, 120, 0.16);
             z-index: 99990; padding: 20px 10px 10px;
         }
@@ -94,7 +106,7 @@
         .qm-ad-label {
             position: absolute; top: 5px; left: 12px;
             font-family: 'Segoe UI', Arial, sans-serif; font-size: 10px;
-            letter-spacing: 0.08em; text-transform: uppercase; color: #9B93B8;
+            letter-spacing: 0.08em; text-transform: uppercase; color: var(--qm-label);
         }
         #qm-native-card .qm-ad-close { top: 4px; right: 6px; }
     </style>

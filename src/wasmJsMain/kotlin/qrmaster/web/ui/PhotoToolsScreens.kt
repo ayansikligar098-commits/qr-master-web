@@ -65,7 +65,7 @@ private fun PhotoResultBlock(
     if (bmp != null) {
         Image(
             bmp, contentDescription = "Result",
-            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (checker) Color(0xFFE2E0EE) else Color(0xFFF3F2FA))
         )
@@ -347,7 +347,7 @@ fun CropFlipScreen(state: AppState) {
                     if (srcBitmap != null) {
                         Image(
                             srcBitmap, contentDescription = "Original photo",
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
                                 .clip(RoundedCornerShape(10.dp)).background(Color(0xFFF3F2FA))
                                 .graphicsLayer {
                                     rotationZ = rotate.toFloat()

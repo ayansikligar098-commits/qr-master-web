@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1200,13 +1199,13 @@ private fun HomeToolsAndCategories(state: AppState) {
         PopTool("File Share", "5 GB free — link, QR and a 6-letter code", IconKind.Share, Color(0xFF2563EB)) {
             it.navigate(Screen.FileShare)
         },
-        PopTool("Spin & Earn", "Spin daily, earn rewards, withdraw to UPI", IconKind.Spin, Color(0xFFDB2777)) {
+        PopTool("Spin & Earn", "Spin daily and earn coins", IconKind.Spin, Color(0xFFDB2777)) {
             it.navigate(Screen.Spin)
         },
         PopTool("QR Generator", "Link, UPI, Wi-Fi, WhatsApp and more", IconKind.Qr, Color(0xFF4338CA)) {
             it.openQr(QrPreset("Website URL", "Website URL", ""))
         },
-        PopTool("Premium", "10 GB share, 10 spins daily, free credits", IconKind.Crown, Color(0xFFF59E0B)) {
+        PopTool("Premium", "10 GB share, 5 spins daily, free credits", IconKind.Crown, Color(0xFFF59E0B)) {
             it.navigate(Screen.Premium)
         }
     )
@@ -2076,9 +2075,13 @@ fun PdfConverterScreen(state: AppState) {
     // Mask PDF tool state: black boxes per page (1-based page -> boxes in
     // DISPLAYED page points, origin top-left — the same coordinates the
     // PDF Editor's export burns as opaque rectangles). The current page
-    // is rendered with the editor's renderPage op; boxes are placed by
-    // tapping two opposite corners on the page image (a drag gesture is
-    // swallowed by the scrolling page on this screen, so taps are used).
+    // is rendered with the editor's renderPage op. Boxes are drawn by
+    // dragging across the page image, moved by dragging, and resized by
+    // dragging a corner of the selected box; the original two-tap flow
+    // (tap one corner, then the opposite) still works for a plain tap.
+    // One unified pointer handler (the PDF editor's pattern) hit-tests
+    // manually and consumes the gesture, so the scrolling page cannot
+    // swallow the drag the way a plain detectDragGestures was.
     var maskPage by remember { mutableStateOf(1) }
     var maskTotal by remember { mutableStateOf<Int?>(null) }
     var maskBoxes by remember { mutableStateOf<Map<Int, List<List<Float>>>>(emptyMap()) }
@@ -2089,6 +2092,7 @@ fun PdfConverterScreen(state: AppState) {
     var maskDisp by remember { mutableStateOf(IntSize.Zero) }
     var maskCorner by remember { mutableStateOf<List<Float>?>(null) }
     var maskSelected by remember { mutableStateOf<Int?>(null) }
+    var maskDragRect by remember { mutableStateOf<List<Float>?>(null) }
 
     fun renderMaskPage(page: Int) {
         val f = files.firstOrNull() ?: return
@@ -2107,15 +2111,11 @@ fun PdfConverterScreen(state: AppState) {
         }
     }
 
-    val hubListState = rememberLazyListState()
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
         } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
-            // mobile par workspace grid ke ~5000px neeche hota hai —
-            // deep-link par use pehli screen me lao (upload upar niyam)
-            try { if (window.innerWidth < 640) hubListState.scrollToItem(3) } catch (e: Exception) {}
         } else {
             selectedTool = "Merge PDF"
         }
@@ -2133,13 +2133,13 @@ fun PdfConverterScreen(state: AppState) {
         orgOrder = emptyList()
         maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
         maskBitmap = null; maskPageW = 0f; maskPageH = 0f
-        maskCorner = null; maskSelected = null
+        maskCorner = null; maskSelected = null; maskDragRect = null
     }
     // Mask PDF: a newly loaded file starts with no boxes, on page 1.
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
         if (selectedTool == "Mask PDF" && files.isNotEmpty()) {
             maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
-            maskCorner = null; maskSelected = null
+            maskCorner = null; maskSelected = null; maskDragRect = null
             renderMaskPage(1)
         }
     }
@@ -2206,8 +2206,7 @@ fun PdfConverterScreen(state: AppState) {
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        state = hubListState
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item { Spacer(Modifier.height(2.dp)) }
         item { PageHeader(IconKind.Pdf, "PDF Converter", "Convert, edit and manage your PDF files — everything runs in your browser.") }
@@ -2431,7 +2430,7 @@ fun PdfConverterScreen(state: AppState) {
                             )
                         }
                         "Mask PDF" -> {
-                            Text("Tap one corner of anything private — an Aadhaar number, a photo, a signature — then tap the opposite corner, and it is covered with a solid black box in the downloaded PDF. Mask as many pages as you need; switch pages below.",
+                            Text("Drag across anything private — an Aadhaar number, a photo, a signature — and it is covered with a solid black box in the downloaded PDF. You can also tap two opposite corners instead. Drag a box to move it; drag its corner square to make it bigger or smaller. Mask as many pages as you need; switch pages below.",
                                 fontSize = 12.sp, color = MutedText)
                             Text("Masking hides the text on screen and in print, but the words underneath stay inside the file — it hides them, it does not erase them. Good for a masked copy to share; not certified removal.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2443,13 +2442,13 @@ fun PdfConverterScreen(state: AppState) {
                                 val total = pageCount ?: maskTotal ?: 0
                                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedButton(
-                                        onClick = { if (maskPage > 1) { maskPage -= 1; maskSelected = null; renderMaskPage(maskPage) } },
+                                        onClick = { if (maskPage > 1) { maskPage -= 1; maskSelected = null; maskDragRect = null; maskCorner = null; renderMaskPage(maskPage) } },
                                         enabled = maskPage > 1, shape = RoundedCornerShape(10.dp)
                                     ) { Text("‹ Prev", fontSize = 12.5.sp) }
                                     Text("Page $maskPage of $total", fontSize = 13.sp, color = NavyText,
                                         modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                                     OutlinedButton(
-                                        onClick = { if (maskPage < total) { maskPage += 1; maskSelected = null; renderMaskPage(maskPage) } },
+                                        onClick = { if (maskPage < total) { maskPage += 1; maskSelected = null; maskDragRect = null; maskCorner = null; renderMaskPage(maskPage) } },
                                         enabled = maskPage < total, shape = RoundedCornerShape(10.dp)
                                     ) { Text("Next ›", fontSize = 12.5.sp) }
                                 }
@@ -2461,37 +2460,175 @@ fun PdfConverterScreen(state: AppState) {
                                         .background(Color(0xFFF3F2FA))
                                         .onSizeChanged { maskDisp = it }
                                         .pointerInput(maskPage, maskBitmap) {
-                                            detectTapGestures(
-                                                onTap = { pos ->
-                                                    if (maskDisp.width <= 0 || maskPageW <= 0f) return@detectTapGestures
-                                                    val px = pos.x * maskPageW / maskDisp.width.toFloat()
-                                                    val py = pos.y * maskPageH / maskDisp.height.toFloat()
-                                                    val list = maskBoxes[maskPage].orEmpty()
-                                                    // Tap inside an existing box: select it.
-                                                    val hit = list.indexOfLast { b ->
-                                                        px >= b[0] && px <= b[0] + b[2] && py >= b[1] && py <= b[1] + b[3]
+                                            // One unified pointer handler, the PDF
+                                            // editor's pattern: hit-testing is manual
+                                            // and a started gesture is consumed, so
+                                            // the scrolling page cannot claim the
+                                            // drag and scroll away mid-draw/move.
+                                            // Drag on empty page = draw a new box;
+                                            // drag inside a box = move it; drag a
+                                            // corner of the selected box = resize.
+                                            // A plain tap (no drag) keeps the old
+                                            // two-tap corner flow + tap-to-select.
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    var downEv = awaitPointerEvent()
+                                                    while (downEv.type != PointerEventType.Press) downEv = awaitPointerEvent()
+                                                    val downChange = downEv.changes.firstOrNull() ?: continue
+                                                    if (maskDisp.width <= 0 || maskPageW <= 0f) continue
+                                                    val dispW = maskDisp.width.toFloat()
+                                                    val dispH = maskDisp.height.toFloat()
+                                                    fun toPt(o: Offset) = (o.x * maskPageW / dispW) to (o.y * maskPageH / dispH)
+                                                    val (sx0, sy0) = toPt(downChange.position)
+                                                    val list0 = maskBoxes[maskPage].orEmpty()
+                                                    val sel0 = maskSelected?.takeIf { it in list0.indices }
+                                                    // Corner-handle hit test on the
+                                                    // selected box; tolerance ~16
+                                                    // display px, in page points.
+                                                    val tolX = 16f * maskPageW / dispW
+                                                    val tolY = 16f * maskPageH / dispH
+                                                    var mode = "draw"
+                                                    var dragIdx = -1
+                                                    var anchorX = sx0; var anchorY = sy0
+                                                    var grabDx = 0f; var grabDy = 0f
+                                                    var startBox: List<Float>? = null
+                                                    if (sel0 != null) {
+                                                        val b = list0[sel0]
+                                                        val corners = listOf(
+                                                            b[0] to b[1], (b[0] + b[2]) to b[1],
+                                                            b[0] to (b[1] + b[3]), (b[0] + b[2]) to (b[1] + b[3])
+                                                        )
+                                                        val hc = corners.indexOfFirst { (cx, cy) ->
+                                                            abs(sx0 - cx) <= tolX && abs(sy0 - cy) <= tolY
+                                                        }
+                                                        if (hc >= 0) {
+                                                            mode = "resize"; dragIdx = sel0; startBox = b
+                                                            // Fixed anchor = opposite corner.
+                                                            anchorX = if (hc == 0 || hc == 2) b[0] + b[2] else b[0]
+                                                            anchorY = if (hc == 0 || hc == 1) b[1] + b[3] else b[1]
+                                                        }
                                                     }
-                                                    if (hit >= 0) { maskSelected = hit; maskCorner = null; return@detectTapGestures }
-                                                    maskSelected = null
-                                                    val corner = maskCorner
-                                                    if (corner == null) {
-                                                        // First corner of a new box.
-                                                        maskCorner = listOf(px, py)
-                                                    } else {
-                                                        val x0 = minOf(corner[0], px); val y0 = minOf(corner[1], py)
-                                                        val w = abs(px - corner[0]); val h = abs(py - corner[1])
-                                                        if (w > 6f && h > 6f) {
-                                                            val updated = list + listOf(listOf(x0, y0, w, h))
-                                                            maskBoxes = maskBoxes + (maskPage to updated)
-                                                            maskSelected = updated.size - 1
-                                                            maskCorner = null
+                                                    if (mode == "draw") {
+                                                        val hit = list0.indexOfLast { b ->
+                                                            sx0 >= b[0] && sx0 <= b[0] + b[2] && sy0 >= b[1] && sy0 <= b[1] + b[3]
+                                                        }
+                                                        if (hit >= 0) {
+                                                            mode = "move"; dragIdx = hit; startBox = list0[hit]
+                                                            maskSelected = hit; maskCorner = null
+                                                            grabDx = sx0 - list0[hit][0]; grabDy = sy0 - list0[hit][1]
                                                         } else {
-                                                            // Too small: treat this tap as the new first corner.
-                                                            maskCorner = listOf(px, py)
+                                                            maskSelected = null
+                                                            maskDragRect = listOf(sx0, sy0, 0f, 0f)
+                                                        }
+                                                    }
+                                                    downChange.consume()
+                                                    var released = false
+                                                    var cancelled = false
+                                                    var lastX = sx0; var lastY = sy0
+                                                    while (!released && !cancelled) {
+                                                        val ev = awaitPointerEvent()
+                                                        val ch = ev.changes.firstOrNull() ?: continue
+                                                        val (cx, cy) = toPt(ch.position)
+                                                        when (ev.type) {
+                                                            PointerEventType.Move -> {
+                                                                ch.consume()
+                                                                lastX = cx; lastY = cy
+                                                                when (mode) {
+                                                                    "move" -> {
+                                                                        val b = startBox
+                                                                        if (b != null) {
+                                                                            val nx = (cx - grabDx).coerceIn(0f, (maskPageW - b[2]).coerceAtLeast(0f))
+                                                                            val ny = (cy - grabDy).coerceIn(0f, (maskPageH - b[3]).coerceAtLeast(0f))
+                                                                            val cur = maskBoxes[maskPage].orEmpty().toMutableList()
+                                                                            if (dragIdx in cur.indices) {
+                                                                                cur[dragIdx] = listOf(nx, ny, b[2], b[3])
+                                                                                maskBoxes = maskBoxes + (maskPage to cur)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    "resize" -> {
+                                                                        val px = cx.coerceIn(0f, maskPageW)
+                                                                        val py = cy.coerceIn(0f, maskPageH)
+                                                                        val cur = maskBoxes[maskPage].orEmpty().toMutableList()
+                                                                        if (dragIdx in cur.indices) {
+                                                                            cur[dragIdx] = listOf(
+                                                                                minOf(anchorX, px), minOf(anchorY, py),
+                                                                                abs(px - anchorX), abs(py - anchorY)
+                                                                            )
+                                                                            maskBoxes = maskBoxes + (maskPage to cur)
+                                                                        }
+                                                                    }
+                                                                    else -> { // draw
+                                                                        val px = cx.coerceIn(0f, maskPageW)
+                                                                        val py = cy.coerceIn(0f, maskPageH)
+                                                                        maskDragRect = listOf(
+                                                                            minOf(anchorX, px), minOf(anchorY, py),
+                                                                            abs(px - anchorX), abs(py - anchorY)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            PointerEventType.Release -> { released = true; ch.consume() }
+                                                            PointerEventType.Cancel, PointerEventType.Exit -> cancelled = true
+                                                            else -> {}
+                                                        }
+                                                    }
+                                                    if (cancelled) {
+                                                        // Gesture aborted: drop the draft,
+                                                        // restore a resized box.
+                                                        maskDragRect = null
+                                                        val sb = startBox
+                                                        if (mode == "resize" && sb != null) {
+                                                            val cur = maskBoxes[maskPage].orEmpty().toMutableList()
+                                                            if (dragIdx in cur.indices) {
+                                                                cur[dragIdx] = sb
+                                                                maskBoxes = maskBoxes + (maskPage to cur)
+                                                            }
+                                                        }
+                                                    } else if (mode == "resize") {
+                                                        // A resize that ends too small is
+                                                        // not a usable mask: restore it.
+                                                        val cur = maskBoxes[maskPage].orEmpty()
+                                                        val b = cur.getOrNull(dragIdx); val sb = startBox
+                                                        if (b != null && sb != null && (b[2] < 6f || b[3] < 6f)) {
+                                                            val m = cur.toMutableList(); m[dragIdx] = sb
+                                                            maskBoxes = maskBoxes + (maskPage to m)
+                                                        }
+                                                    } else if (mode == "draw") {
+                                                        val r = maskDragRect
+                                                        maskDragRect = null
+                                                        if (r != null) {
+                                                            if (r[2] > 6f && r[3] > 6f) {
+                                                                // A real drag: commit the box.
+                                                                val cur = maskBoxes[maskPage].orEmpty()
+                                                                val updated = cur + listOf(r)
+                                                                maskBoxes = maskBoxes + (maskPage to updated)
+                                                                maskSelected = updated.size - 1
+                                                                maskCorner = null
+                                                            } else {
+                                                                // A plain tap: the original
+                                                                // two-tap corner flow.
+                                                                val corner = maskCorner
+                                                                if (corner == null) {
+                                                                    maskCorner = listOf(lastX, lastY)
+                                                                } else {
+                                                                    val x0 = minOf(corner[0], lastX); val y0 = minOf(corner[1], lastY)
+                                                                    val w = abs(lastX - corner[0]); val h = abs(lastY - corner[1])
+                                                                    if (w > 6f && h > 6f) {
+                                                                        val cur = maskBoxes[maskPage].orEmpty()
+                                                                        val updated = cur + listOf(listOf(x0, y0, w, h))
+                                                                        maskBoxes = maskBoxes + (maskPage to updated)
+                                                                        maskSelected = updated.size - 1
+                                                                        maskCorner = null
+                                                                    } else {
+                                                                        maskCorner = listOf(lastX, lastY)
+                                                                    }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
-                                            )
+                                            }
                                         }
                                 ) {
                                     androidx.compose.foundation.Image(
@@ -2505,10 +2642,39 @@ fun PdfConverterScreen(state: AppState) {
                                             drawRect(Color.Black,
                                                 topLeft = Offset(b[0] * sx, b[1] * sy),
                                                 size = Size(b[2] * sx, b[3] * sy))
-                                            if (idx == maskSelected) drawRect(Color(0xFF7C3AED),
-                                                topLeft = Offset(b[0] * sx, b[1] * sy),
-                                                size = Size(b[2] * sx, b[3] * sy),
-                                                style = Stroke(width = 3f))
+                                            if (idx == maskSelected) {
+                                                drawRect(Color(0xFF7C3AED),
+                                                    topLeft = Offset(b[0] * sx, b[1] * sy),
+                                                    size = Size(b[2] * sx, b[3] * sy),
+                                                    style = Stroke(width = 3f))
+                                                // Corner handles (white squares with a
+                                                // purple outline, matching the corner
+                                                // dot): drag one to resize the box.
+                                                val hs = 8f
+                                                listOf(
+                                                    Offset(b[0] * sx, b[1] * sy),
+                                                    Offset((b[0] + b[2]) * sx, b[1] * sy),
+                                                    Offset(b[0] * sx, (b[1] + b[3]) * sy),
+                                                    Offset((b[0] + b[2]) * sx, (b[1] + b[3]) * sy)
+                                                ).forEach { c ->
+                                                    drawRect(Color.White,
+                                                        topLeft = Offset(c.x - hs, c.y - hs),
+                                                        size = Size(hs * 2, hs * 2))
+                                                    drawRect(Color(0xFF7C3AED),
+                                                        topLeft = Offset(c.x - hs, c.y - hs),
+                                                        size = Size(hs * 2, hs * 2),
+                                                        style = Stroke(width = 2.5f))
+                                                }
+                                            }
+                                        }
+                                        maskDragRect?.let { r ->
+                                            drawRect(Color.Black,
+                                                topLeft = Offset(r[0] * sx, r[1] * sy),
+                                                size = Size(r[2] * sx, r[3] * sy))
+                                            drawRect(Color(0xFF7C3AED),
+                                                topLeft = Offset(r[0] * sx, r[1] * sy),
+                                                size = Size(r[2] * sx, r[3] * sy),
+                                                style = Stroke(width = 2.5f))
                                         }
                                         maskCorner?.let { c ->
                                             drawCircle(Color(0xFF7C3AED), radius = 9f,
@@ -2520,9 +2686,10 @@ fun PdfConverterScreen(state: AppState) {
                                 }
                                 val totalBoxes = maskBoxes.values.sumOf { it.size }
                                 Text(
-                                    if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
-                                    else if (totalBoxes == 0) "Tap one corner of the text to hide, then tap the opposite corner."
-                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — tap a box to select it, then remove it if needed.",
+                                    if (maskDragRect != null) "Release to set the box."
+                                    else if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
+                                    else if (totalBoxes == 0) "Drag across the text to hide — or tap one corner, then tap the opposite corner."
+                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it, or select it and remove it.",
                                     fontSize = 12.sp, color = MutedText
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -2858,7 +3025,7 @@ fun PdfConverterScreen(state: AppState) {
                                 val total = pageCount ?: maskTotal ?: 0
                                 if (total <= 0) { errorText = "Could not read this PDF."; return@launch }
                                 val maskedCount = maskBoxes.values.sumOf { it.size }
-                                if (maskedCount == 0) { errorText = "Tap two corners over the text to hide first."; return@launch }
+                                if (maskedCount == 0) { errorText = "Draw a box over the text to hide first."; return@launch }
                                 busy = true; errorText = null; statusText = "Building your masked PDF…"
                                 if (ensurePdfLibsReady() != null) { busy = false; errorText = "PDF library is still loading. Try again in a moment."; return@launch }
                                 val b64 = loadFileBase64(f.id) ?: run { busy = false; errorText = "Could not read the file."; return@launch }
@@ -5203,7 +5370,7 @@ fun PremiumScreen(state: AppState) {
                         Text("Unlock more features and get the best experience!", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
                         Spacer(Modifier.height(13.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            listOf("10 Spins Every Day", "Free Credits With Every Plan", "Priority Support").forEach { f ->
+                            listOf("5 Spins Every Day", "Free Credits With Every Plan", "Priority Support").forEach { f ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier.size(15.dp).clip(CircleShape).background(Color(0xFF22C55E)),
