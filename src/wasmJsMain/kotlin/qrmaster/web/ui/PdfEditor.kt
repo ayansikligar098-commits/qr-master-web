@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -2149,29 +2150,39 @@ fun PdfEditorScreen(state: AppState) {
                     // milte hi nahi the (Ayan ki photo, 3 Dec 2026).
                     // Ab narrow par zoom wali puri patti dusri line me
                     // BINA scroll ke hamesha saamne dikhti hai.
+                    // Narrow par stock button padding ke saath dono
+                    // panktiyaan ~316dp se bahar ja rahi thi —
+                    // "Properties" screen se dhakel gaya aur "Fit
+                    // Page" akshar-akshar tut raha tha (live
+                    // screenshot, 3 Dec 2026). Isiliye narrow par
+                    // patli padding, Prev/Next sirf ‹ › (Page x/y
+                    // beech me hai, matlab saaf hai) aur har label
+                    // ek line me band.
+                    val btnPad = if (narrowVp) PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        else PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                     val pageNavBtns: @Composable () -> Unit = {
                         OutlinedButton(onClick = { if (current > 0) { current--; selectedId = null; if (previews[current] == null) renderCurrent() } },
-                            enabled = current > 0) { Text("‹ Prev", fontSize = 12.5.sp) }
-                        Spacer(Modifier.width(10.dp))
-                        Text("Page ${current + 1} / ${pages.size}", fontSize = 13.sp, color = NavyText, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(10.dp))
+                            enabled = current > 0, contentPadding = btnPad) { Text(if (narrowVp) "‹" else "‹ Prev", fontSize = if (narrowVp) 17.sp else 12.5.sp, maxLines = 1, softWrap = false) }
+                        Spacer(Modifier.width(if (narrowVp) 4.dp else 10.dp))
+                        Text("Page ${current + 1} / ${pages.size}", fontSize = 13.sp, color = NavyText, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(if (narrowVp) 4.dp else 10.dp))
                         OutlinedButton(onClick = { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } },
-                            enabled = current < pages.size - 1) { Text("Next ›", fontSize = 12.5.sp) }
+                            enabled = current < pages.size - 1, contentPadding = btnPad) { Text(if (narrowVp) "›" else "Next ›", fontSize = if (narrowVp) 17.sp else 12.5.sp, maxLines = 1, softWrap = false) }
                     }
                     val zoomBtns: @Composable () -> Unit = {
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = max(0.1f, zoom - 0.1f) }) { Text("−", fontSize = 16.sp) }
-                        Text("${(zoom * 100).toInt()}%", fontSize = 12.5.sp, color = NavyText)
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = min(4f, zoom + 0.1f) }) { Text("+", fontSize = 16.sp) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = 1f }) { Text("100%", fontSize = 12.5.sp) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "width" }) { Text("Fit Width", fontSize = 12.5.sp, fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "page" }) { Text("Fit Page", fontSize = 12.5.sp, fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = max(0.1f, zoom - 0.1f) }, contentPadding = btnPad) { Text("−", fontSize = 16.sp, maxLines = 1, softWrap = false) }
+                        Text("${(zoom * 100).toInt()}%", fontSize = 12.5.sp, color = NavyText, maxLines = 1, softWrap = false)
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = min(4f, zoom + 0.1f) }, contentPadding = btnPad) { Text("+", fontSize = 16.sp, maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = 1f }, contentPadding = btnPad) { Text("100%", fontSize = 12.5.sp, maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "width" }, contentPadding = btnPad) { Text("Fit Width", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) }
+                        TextButton(onClick = { zoomTouched = true; zoomMode = "page" }, contentPadding = btnPad) { Text("Fit Page", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) }
                     }
                     if (narrowVp) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             pageNavBtns()
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { railOpen = !railOpen }) { Text("Pages", fontSize = 12.5.sp, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
-                            TextButton(onClick = { propsOpen = !propsOpen }) { Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
+                            TextButton(onClick = { railOpen = !railOpen }, contentPadding = btnPad) { Text("Pages", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
+                            TextButton(onClick = { propsOpen = !propsOpen }, contentPadding = btnPad) { Text("Properties", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             zoomBtns()
