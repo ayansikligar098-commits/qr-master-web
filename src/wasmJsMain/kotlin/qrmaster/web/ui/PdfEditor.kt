@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -101,9 +102,13 @@ import kotlin.math.min
 // DISPLAYED page points (origin top-left). On Download, the shell rebuilds
 // the document with pdf-lib in the editor's page order and burns every
 // object onto the real pages (see __qmEditorExport in index.html).
-// Honest limits (also shown in the UI): text already inside the PDF cannot
-// be edited in place — cover it (white rectangle) and add new text;
-// redaction draws an opaque cover box, it is not certified content removal.
+// Honest limits (also shown in the UI): the Edit Text tool replaces text
+// that lives in the PDF's own text layer for real — the shell rewrites the
+// page content stream so the old text is gone from the file, and draws the
+// replacement at the same place/size/colour (see the qmte engine in
+// index.html). Scanned/image pages have no text layer and are reported
+// honestly instead of faked. Redaction draws an opaque cover box, it is
+// not certified content removal.
 
 @JsFun("(argsJson) => { window.__qmEditorExport(argsJson); }")
 external fun editorExportStart(argsJson: String)
@@ -187,7 +192,7 @@ private fun pdfSaveSession(b64: String, name: String) {
     idbSave(PDF_IDB_NAME, pdfSessionJson(b64, name))
 }
 
-private enum class EdTool { Select, Text, Draw, Highlight, Underline, Strike, Squiggle, Rect, Ellipse, Line, Check, Cross, Arrow, Redact, Crop, Eraser }
+private enum class EdTool { Select, Text, EditText, Draw, Highlight, Underline, Strike, Squiggle, Rect, Ellipse, Line, Check, Cross, Arrow, Redact, Crop, Eraser }
 private enum class EdTab { Edit, Sign, Organize, Form }
 
 /**
@@ -204,6 +209,43 @@ data class EdFormField(
     val value: String,
     val options: List<String> = emptyList()
 )
+
+/**
+ * One run of EXISTING text inside the PDF, as reported by the shell's
+ * `pageTextRuns` op (the qmte engine in index.html reads the page's real
+ * content stream). Coordinates are DISPLAYED page points (origin
+ * top-left), the same space overlay objects use, so hit-testing and the
+ * outline boxes need no conversion. [editable] is false for rotated text
+ * and fonts whose encoding can't be decoded safely — those runs are
+ * shown greyed and tapping one explains instead of faking an edit.
+ */
+data class EdTextRun(
+    val id: Int,
+    val text: String,
+    val x: Float, val y: Float, val w: Float, val h: Float,
+    val size: Float,
+    val colorHex: String,
+    val editable: Boolean
+)
+
+/** Parses the `runs` array of a `pageTextRuns` op result. */
+private fun parseEdTextRuns(res: JsonObject): List<EdTextRun> {
+    val arr = res["runs"] as? JsonArray ?: return emptyList()
+    return arr.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        EdTextRun(
+            id = o.asyncStr("id").toIntOrNull() ?: return@mapNotNull null,
+            text = o.asyncStr("text"),
+            x = o.asyncStr("x").toFloatOrNull() ?: 0f,
+            y = o.asyncStr("y").toFloatOrNull() ?: 0f,
+            w = o.asyncStr("w").toFloatOrNull() ?: 0f,
+            h = o.asyncStr("h").toFloatOrNull() ?: 0f,
+            size = o.asyncStr("size").toFloatOrNull() ?: 0f,
+            colorHex = o.asyncStr("color"),
+            editable = o.asyncStr("editable") == "true"
+        )
+    }
+}
 
 /** Parses the `fields` array of a `formFields` op result. */
 private fun parseEdFormFields(res: JsonObject): List<EdFormField> {
@@ -338,6 +380,21 @@ fun PdfEditorScreen(state: AppState) {
     var pageErrors by remember { mutableStateOf<Map<Int, String>>(emptyMap()) } // outPage -> render error (never spin forever)
     var undoStack by remember { mutableStateOf<List<List<EdPageState>>>(emptyList()) }
     var redoStack by remember { mutableStateOf<List<List<EdPageState>>>(emptyList()) }
+    // pdfB64 snapshots paired 1:1 with the page snapshots above: an
+    // Edit Text replacement swaps the whole source document (the shell
+    // rewrites its content stream), so undo/redo must restore the bytes
+    // alongside the page list or the two would drift apart.
+    var b64UndoStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    var b64RedoStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Edit Text tool state: the runs of existing text per output page,
+    // an honest note for pages whose text can't be edited (scanned,
+    // grouped, rotated), and the run currently open in the edit dialog.
+    var textRuns by remember { mutableStateOf<Map<Int, List<EdTextRun>>>(emptyMap()) }
+    var textPageNote by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var textRunsBusy by remember { mutableStateOf(false) }
+    var editRun by remember { mutableStateOf<EdTextRun?>(null) }
+    var editRunPage by remember { mutableStateOf(-1) }
+    var editText by remember { mutableStateOf("") }
     var wmText by remember { mutableStateOf("") }
     var wmOpacity by remember { mutableStateOf(0.16f) }
     var wmColor by remember { mutableStateOf(0xFF7C3AEDL) }
@@ -358,7 +415,22 @@ fun PdfEditorScreen(state: AppState) {
 
     fun snapshot() {
         undoStack = (undoStack + listOf(pages)).takeLast(60)
+        b64UndoStack = (b64UndoStack + listOf(pdfB64 ?: "")).takeLast(60)
         redoStack = emptyList()
+        b64RedoStack = emptyList()
+    }
+    /** Puts a previous source document back (undo/redo across an Edit
+     *  Text replacement): session, run cache and every preview follow,
+     *  because they were all rendered from the other bytes. */
+    fun restoreB64(b64: String) {
+        pdfB64 = b64
+        pdfSaveSession(b64, fileName)
+        textRuns = emptyMap(); textPageNote = emptyMap()
+        previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
+        if (pages.isNotEmpty()) {
+            renderCurrent()
+            pages.indices.forEach { renderThumb(it) }
+        }
     }
     fun replacePage(idx: Int, p: EdPageState) {
         pages = pages.toMutableList().also { it[idx] = p }
@@ -384,16 +456,24 @@ fun PdfEditorScreen(state: AppState) {
     fun undo() {
         if (undoStack.isEmpty()) return
         redoStack = redoStack + listOf(pages)
+        b64RedoStack = b64RedoStack + listOf(pdfB64 ?: "")
         pages = undoStack.last(); undoStack = undoStack.dropLast(1)
+        val prevB64 = b64UndoStack.lastOrNull() ?: ""
+        b64UndoStack = b64UndoStack.dropLast(1)
         selectedId = null
         if (current >= pages.size) current = max(0, pages.size - 1)
+        if (prevB64.isNotBlank() && prevB64 != pdfB64) restoreB64(prevB64)
     }
     fun redo() {
         if (redoStack.isEmpty()) return
         undoStack = undoStack + listOf(pages)
+        b64UndoStack = b64UndoStack + listOf(pdfB64 ?: "")
         pages = redoStack.last(); redoStack = redoStack.dropLast(1)
+        val nextB64 = b64RedoStack.lastOrNull() ?: ""
+        b64RedoStack = b64RedoStack.dropLast(1)
         selectedId = null
         if (current >= pages.size) current = max(0, pages.size - 1)
+        if (nextB64.isNotBlank() && nextB64 != pdfB64) restoreB64(nextB64)
     }
 
     suspend fun renderOutPage(idx: Int, forThumb: Boolean): Boolean {
@@ -472,6 +552,8 @@ fun PdfEditorScreen(state: AppState) {
         val capped = min(count, 50)
         pages = (0 until capped).map { EdPageState(srcIndex = it) }
         current = 0; selectedId = null; undoStack = emptyList(); redoStack = emptyList()
+        b64UndoStack = emptyList(); b64RedoStack = emptyList()
+        textRuns = emptyMap(); textPageNote = emptyMap(); editRun = null
         formFields = emptyList()
         zoom = 1f; zoomMode = "page"; propsOpen = false
         previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
@@ -614,6 +696,8 @@ fun PdfEditorScreen(state: AppState) {
         snapshot()
         replacePage(current, p.copy(extraRotation = ((p.extraRotation + delta) % 360 + 360) % 360))
         previews = previews - current
+        // Run boxes are in displayed points — rotation invalidates them.
+        textRuns = textRuns - current; textPageNote = textPageNote - current
         renderCurrent(); renderThumb(current)
     }
 
@@ -990,7 +1074,7 @@ fun PdfEditorScreen(state: AppState) {
                 }
             }
             item {
-                Text("Note: text already inside the PDF can't be edited in place — cover it with a white rectangle (Shape → filled, white) and add new text on top. Redaction covers content with an opaque box.",
+                Text("Note: to change text that's already inside the PDF, use Edit Text in the Edit tab — tap the words and type the replacement; the old text is removed from the file itself. Text on scanned/image pages has no text layer and can't be edited that way. Redaction covers content with an opaque box.",
                     fontSize = 11.5.sp, color = MutedText)
             }
         }
@@ -1083,6 +1167,7 @@ fun PdfEditorScreen(state: AppState) {
                                     } else selectedId = null
                                 }
                                 EdTool.Text -> mode = "text"
+                                EdTool.EditText -> mode = "edittext"
                                 EdTool.Draw -> { mode = "draw"; draftPoints = listOf(sx to sy) }
                                 EdTool.Eraser -> { mode = "erase"; eraseNow(sx, sy) }
                                 EdTool.Highlight, EdTool.Underline, EdTool.Strike, EdTool.Squiggle,
@@ -1155,6 +1240,22 @@ fun PdfEditorScreen(state: AppState) {
                                         released = true
                                         when (mode) {
                                             "text" -> if (abs(cx - sx) < 5f && abs(cy - sy) < 5f) addTextAt(sx, sy)
+                                            "edittext" -> if (abs(cx - sx) < 5f && abs(cy - sy) < 5f) {
+                                                // Tap = the topmost run whose box
+                                                // holds the point (small padding:
+                                                // lines are thin targets on mobile).
+                                                val hit = (textRuns[current] ?: emptyList()).lastOrNull { r ->
+                                                    sx >= r.x - 3f && sx <= r.x + r.w + 3f &&
+                                                        sy >= r.y - 3f && sy <= r.y + r.h + 3f
+                                                }
+                                                if (hit != null) {
+                                                    if (hit.editable) {
+                                                        editRun = hit; editRunPage = current; editText = hit.text
+                                                    } else {
+                                                        statusText = "That text is rotated or uses a font that can't be replaced safely, so it can't be edited here."
+                                                    }
+                                                }
+                                            }
                                             "draw" -> {
                                                 val pts = draftPoints; draftPoints = emptyList()
                                                 if (pts.size > 1) {
@@ -1257,6 +1358,21 @@ fun PdfEditorScreen(state: AppState) {
             }
             // objects
             pg?.objects?.forEach { o -> EdObjView(o, zoom, o.id == selectedId) }
+            // Edit Text mode: outline every run of existing text found
+            // on this page (purple = tappable, grey = shown for honesty
+            // but not safely replaceable).
+            if (tool == EdTool.EditText) {
+                (textRuns[current] ?: emptyList()).forEach { r ->
+                    Box(Modifier.offset((r.x * zoom).dp, (r.y * zoom).dp)
+                        .size((max(r.w, 8f) * zoom).dp, (max(r.h, 8f) * zoom).dp)
+                        .border(1.dp, if (r.editable) PurplePrimary.copy(alpha = 0.6f)
+                            else Color(0xFF94A3B8).copy(alpha = 0.65f)))
+                }
+                if (textRunsBusy) {
+                    CircularProgressIndicator(color = PurplePrimary,
+                        modifier = Modifier.align(Alignment.Center).size(22.dp))
+                }
+            }
             // draft shape
             val dr = draftRect
             if (dr != null && dr[2] > 0f) {
@@ -1284,8 +1400,105 @@ fun PdfEditorScreen(state: AppState) {
         current = newCurrent.coerceIn(0, max(0, pages.size - 1))
         selectedId = null
         previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
+        // Runs are keyed by output-page position — a reorder moves them.
+        textRuns = emptyMap(); textPageNote = emptyMap()
         renderCurrent()
         pages.indices.forEach { renderThumb(it) }
+    }
+
+    /**
+     * Edit Text: reads the current page's existing text runs from the
+     * shell (pageTextRuns). Runs are cached per output page; anything
+     * that changes the source bytes or the page order clears the cache.
+     * Pages with no safely-editable text get an honest note (scanned /
+     * image page, grouped text, rotated or undecodable fonts) — never
+     * a fake "tap to edit" promise.
+     */
+    fun fetchTextRuns(idx: Int) {
+        val p = pages.getOrNull(idx) ?: return
+        val b64 = pdfB64 ?: return
+        if (p.srcIndex < 0) {
+            textPageNote = textPageNote + (idx to "This is a blank page you added — there is no text inside it to edit.")
+            return
+        }
+        if (textRuns.containsKey(idx) || textRunsBusy) return
+        textRunsBusy = true
+        scope.launch {
+            val libErr = ensureEditorLibs()
+            if (libErr != null) { textRunsBusy = false; errorText = libErr; return@launch }
+            val res = pdfCall("pageTextRuns", buildJsonObject {
+                put("pdf", b64); put("page", p.srcIndex + 1); put("rotation", p.extraRotation)
+            }.toString(), 120_000)
+            textRunsBusy = false
+            if (res == null || !res.asyncOk()) {
+                errorText = res?.asyncError() ?: "Could not read this page's text."
+                return@launch
+            }
+            val runs = parseEdTextRuns(res)
+            textRuns = textRuns + (idx to runs)
+            val anyText = res.asyncStr("anyText") == "true"
+            val hasForm = res.asyncStr("hasForm") == "true"
+            val jsText = res.asyncStr("jsText").toIntOrNull()
+            val note = when {
+                runs.isEmpty() && !anyText && (jsText == null || jsText == 0) ->
+                    "No editable text was found on this page — it looks like a scanned or image-only page. Text inside a picture can't be changed here; use Add Text to write over it."
+                runs.isEmpty() && hasForm ->
+                    "This page's text sits inside a grouped form/shape object, so it can't be edited here yet. Use Add Text to write over it."
+                runs.isEmpty() ->
+                    "No editable text was found on this page. Use Add Text to write over it."
+                runs.none { it.editable } ->
+                    "The text on this page is rotated or uses a font that can't be replaced safely, so it can't be edited here. Use Add Text to write over it."
+                else -> null
+            }
+            if (note != null) textPageNote = textPageNote + (idx to note)
+            else textPageNote = textPageNote - idx
+        }
+    }
+
+    // Entering the Edit Text tool (or switching page / document while
+    // it is active) reads that page's runs.
+    LaunchedEffect(tool, current, pdfB64) {
+        if (tool == EdTool.EditText) fetchTextRuns(current)
+    }
+
+    /**
+     * Edit Text: sends the replacement to the shell (applyTextEdit),
+     * which rewrites the page's content stream — the old text is
+     * removed from the file itself — and returns the new document.
+     * The new bytes become the editor's source (undoable via the
+     * paired b64 snapshot), the page re-renders from them, and the
+     * runs are re-read so the replacement can itself be edited again.
+     */
+    fun applyTextEditFlow(newText: String) {
+        val run = editRun ?: return
+        val outIdx = editRunPage
+        val p = pages.getOrNull(outIdx) ?: return
+        val b64 = pdfB64 ?: return
+        editRun = null
+        busy = true; errorText = null; statusText = "Replacing the text…"
+        scope.launch {
+            val libErr = ensureEditorLibs()
+            if (libErr != null) { busy = false; errorText = libErr; return@launch }
+            val res = pdfCall("applyTextEdit", buildJsonObject {
+                put("pdf", b64); put("page", p.srcIndex + 1); put("run", run.id)
+                put("expect", run.text); put("text", newText)
+            }.toString(), 300_000)
+            busy = false
+            if (res == null || !res.asyncOk()) {
+                errorText = res?.asyncError() ?: "Could not replace that text."
+                return@launch
+            }
+            val newB64 = res.asyncStr("b64")
+            if (newB64.isBlank()) { errorText = "Could not replace that text."; return@launch }
+            snapshot()
+            pdfB64 = newB64
+            pdfSaveSession(newB64, fileName)
+            textRuns = emptyMap(); textPageNote = emptyMap()
+            previews = previews - outIdx; thumbs = thumbs - outIdx
+            statusText = if (newText.isBlank()) "Text removed from the PDF. Tap Download to save the finished file."
+                else "Text replaced in the PDF. Tap Download to save the finished file."
+            renderCurrent(); renderThumb(outIdx)
+        }
     }
 
     /**
@@ -1543,6 +1756,7 @@ fun PdfEditorScreen(state: AppState) {
                         EdTab.Edit -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                EdToolBtn("Edit Text", tool == EdTool.EditText) { tool = EdTool.EditText }
                                 EdToolBtn("Add Text", tool == EdTool.Text) { tool = EdTool.Text }
                                 EdToolBtn("Draw", tool == EdTool.Draw) { tool = EdTool.Draw }
                                 Box {
@@ -1580,6 +1794,12 @@ fun PdfEditorScreen(state: AppState) {
                             }
                             if (tool == EdTool.Eraser) {
                                 Text("Eraser: click or drag over drawings and highlights to remove them.",
+                                    fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
+                            }
+                            if (tool == EdTool.EditText) {
+                                Text(textPageNote[current]
+                                    ?: if (textRunsBusy) "Reading this page's text…"
+                                    else "Tap any outlined text on the page to change it — the old text is removed from the PDF itself and your new text takes its place, in the same size and colour.",
                                     fontSize = 12.sp, color = MutedText, modifier = Modifier.padding(top = 6.dp))
                             }
                             if (wmPanel) {
@@ -1995,6 +2215,41 @@ fun PdfEditorScreen(state: AppState) {
               }
             }
         }
+    }
+
+    // Edit Text dialog: shows the tapped run's current text; replacing
+    // rewrites the PDF itself (old text removed from the file), it is
+    // NOT an overlay. An emptied field removes the text completely.
+    if (editRun != null) {
+        AlertDialog(
+            onDismissRequest = { editRun = null },
+            title = { Text("Edit text") },
+            text = {
+                Column {
+                    Text("This text is part of the PDF. Your replacement takes its place — same spot, same size and colour — and the old text is removed from the file.",
+                        fontSize = 12.5.sp, color = MutedText)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = editText,
+                        onValueChange = { editText = it },
+                        label = { Text("Text") },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("Clear the field completely to remove this text from the PDF.",
+                        fontSize = 11.5.sp, color = MutedText)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { applyTextEditFlow(editText) }, enabled = !busy) {
+                    Text(if (editText.isBlank()) "Remove text" else "Replace text")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editRun = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

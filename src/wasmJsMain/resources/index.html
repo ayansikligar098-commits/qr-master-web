@@ -537,6 +537,24 @@
                 }
                 if (typeof PDFLib === 'undefined') throw new Error('PDF library is still loading. Try again in a moment.');
                 var PDFDocument = PDFLib.PDFDocument;
+                if (op === 'pageTextRuns') {
+                    var tr = await qmteExtractRuns(args.pdf, args.page, args.rotation || 0);
+                    var jsText = null;
+                    try {
+                        var jdoc = await qmGetJsDoc(args.pdf);
+                        var jpage = await jdoc.getPage(args.page);
+                        var tcont = await jpage.getTextContent();
+                        jsText = 0;
+                        for (var tci = 0; tci < tcont.items.length; tci++) jsText += (tcont.items[tci].str || '').length;
+                    } catch (e) {}
+                    qmSetAsync(key, { ok: true, runs: tr.runs, anyText: tr.anyText, hasForm: tr.hasForm, jsText: jsText });
+                    return;
+                }
+                if (op === 'applyTextEdit') {
+                    var ar = await qmteApplyEdit(args.pdf, args.page, args.run, args.expect, args.text);
+                    qmSetAsync(key, { ok: true, b64: ar.b64 });
+                    return;
+                }
                 if (op === 'count') {
                     var doc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
                     qmSetAsync(key, { ok: true, pages: doc.getPageCount() });
@@ -2306,6 +2324,689 @@
         }
         var bytes = await out.save();
         return { b64: qmBytesToB64(bytes), pages: out.getPageCount(), size: bytes.length };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // EDIT EXISTING PDF TEXT (qmte) — reads the page content streams with
+    // pdf-lib only, decodes the real text runs (position, font, size,
+    // colour) via ToUnicode CMaps / WinAnsi+AGL encodings, and replaces a
+    // run by REWRITING the content stream: the old show-text operator is
+    // swapped for an absolute Tm that reproduces the exact text state the
+    // original operator left behind, so the old glyphs are truly gone from
+    // the file (not covered). The first relative positioning operator
+    // after the removed run inside the same BT block gets the same
+    // absolute-Tm treatment ("fixups"), because BT-relative operators
+    // chain off the text-line matrix the removed run would have advanced.
+    // The replacement text is then drawn as real text at the run's exact
+    // baseline with a matching standard font, size and colour.
+    // ════════════════════════════════════════════════════════════════════
+    function qmteFmt(n) {
+        var v = Math.round(n * 100000) / 100000;
+        if (v === 0) v = 0; // avoid "-0"
+        return String(v);
+    }
+    function qmteMatStr(m) {
+        return qmteFmt(m[0]) + ' ' + qmteFmt(m[1]) + ' ' + qmteFmt(m[2]) + ' ' + qmteFmt(m[3]) + ' ' + qmteFmt(m[4]) + ' ' + qmteFmt(m[5]) + ' Tm';
+    }
+    function qmteMatMul(t1, t2) {
+        return [
+            t1[0] * t2[0] + t1[1] * t2[2],
+            t1[0] * t2[1] + t1[1] * t2[3],
+            t1[2] * t2[0] + t1[3] * t2[2],
+            t1[2] * t2[1] + t1[3] * t2[3],
+            t1[4] * t2[0] + t1[5] * t2[2] + t2[4],
+            t1[4] * t2[1] + t1[5] * t2[3] + t2[5]
+        ];
+    }
+    function qmteLatin1(u8) {
+        var s = '', CH = 0x8000;
+        for (var i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+        return s;
+    }
+    function qmteBytes(s) {
+        var u8 = new Uint8Array(s.length);
+        for (var i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i) & 255;
+        return u8;
+    }
+    async function qmteStreamBytes(stream) {
+        try {
+            if (typeof PDFLib !== 'undefined' && PDFLib.decodePDFRawStream) {
+                try { return PDFLib.decodePDFRawStream(stream).decode(); } catch (e) {}
+            }
+            var raw = stream.getContents();
+            try {
+                var fl = null;
+                try { fl = stream.dict.get(PDFLib.PDFName.of('Filter')); } catch (e) {}
+                if (fl && String(fl).indexOf('FlateDecode') >= 0 && typeof DecompressionStream !== 'undefined') {
+                    var ds = new DecompressionStream('deflate');
+                    var buf = await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer();
+                    return new Uint8Array(buf);
+                }
+            } catch (e) {}
+            return raw;
+        } catch (e) { return null; }
+    }
+    // ── content-stream tokenizer (keeps byte offsets of every token) ──
+    function qmteIsWs(c) { return c === 0 || c === 9 || c === 10 || c === 12 || c === 13 || c === 32; }
+    function qmteIsDelim(c) { return c === 40 || c === 41 || c === 60 || c === 62 || c === 91 || c === 93 || c === 123 || c === 125 || c === 47 || c === 37; }
+    function qmteTokens(s) {
+        var toks = [], i = 0, n = s.length;
+        while (i < n) {
+            var c = s.charCodeAt(i);
+            if (qmteIsWs(c)) { i++; continue; }
+            if (c === 37) { while (i < n && s.charCodeAt(i) !== 10 && s.charCodeAt(i) !== 13) i++; continue; }
+            if (c === 40) { // ( literal string — decode escapes into bytes
+                var start = i; i++;
+                var depth = 1, bytes = [];
+                while (i < n && depth > 0) {
+                    var ch = s.charCodeAt(i);
+                    if (ch === 92) {
+                        var nx = (i + 1 < n) ? s.charCodeAt(i + 1) : -1;
+                        if (nx === 110) { bytes.push(10); i += 2; }
+                        else if (nx === 114) { bytes.push(13); i += 2; }
+                        else if (nx === 116) { bytes.push(9); i += 2; }
+                        else if (nx === 98) { bytes.push(8); i += 2; }
+                        else if (nx === 102) { bytes.push(12); i += 2; }
+                        else if (nx === 40 || nx === 41 || nx === 92) { bytes.push(nx); i += 2; }
+                        else if (nx >= 48 && nx <= 55) {
+                            var oct = 0, k = 0;
+                            while (k < 3 && i + 1 + k < n) { var oc = s.charCodeAt(i + 1 + k); if (oc >= 48 && oc <= 55) { oct = oct * 8 + (oc - 48); k++; } else break; }
+                            bytes.push(oct & 255); i += 1 + k;
+                        }
+                        else if (nx === 10) { i += 2; }
+                        else if (nx === 13) { i += 2; if (i < n && s.charCodeAt(i) === 10) i++; }
+                        else if (nx < 0) { i += 1; }
+                        else { bytes.push(nx); i += 2; }
+                    } else if (ch === 40) { depth++; bytes.push(ch); i++; }
+                    else if (ch === 41) { depth--; if (depth > 0) bytes.push(ch); i++; }
+                    else { bytes.push(ch); i++; }
+                }
+                toks.push({ t: 'str', bytes: new Uint8Array(bytes), start: start, end: i });
+                continue;
+            }
+            if (c === 60) { // < hex string or << dict
+                if (i + 1 < n && s.charCodeAt(i + 1) === 60) { toks.push({ t: 'other', v: '<<', start: i, end: i + 2 }); i += 2; continue; }
+                var hs = i; i++;
+                var hex = '';
+                while (i < n && s.charCodeAt(i) !== 62) { if (!qmteIsWs(s.charCodeAt(i))) hex += s.charAt(i); i++; }
+                i++;
+                if (hex.length % 2 === 1) hex += '0';
+                var hb = new Uint8Array(hex.length / 2);
+                for (var j = 0; j < hb.length; j++) hb[j] = parseInt(hex.substr(j * 2, 2), 16) || 0;
+                toks.push({ t: 'str', bytes: hb, start: hs, end: i });
+                continue;
+            }
+            if (c === 62) {
+                if (i + 1 < n && s.charCodeAt(i + 1) === 62) { toks.push({ t: 'other', v: '>>', start: i, end: i + 2 }); i += 2; }
+                else { toks.push({ t: 'other', v: '>', start: i, end: i + 1 }); i++; }
+                continue;
+            }
+            if (c === 91) { toks.push({ t: '[', start: i, end: i + 1 }); i++; continue; }
+            if (c === 93) { toks.push({ t: ']', start: i, end: i + 1 }); i++; continue; }
+            if (c === 123 || c === 125) { toks.push({ t: 'other', v: s.charAt(i), start: i, end: i + 1 }); i++; continue; }
+            if (c === 47) { // /name (with #XX escapes decoded)
+                var ns = i; i++;
+                var nm = '';
+                while (i < n) { var nc = s.charCodeAt(i); if (qmteIsWs(nc) || qmteIsDelim(nc)) break; nm += s.charAt(i); i++; }
+                nm = nm.replace(/#([0-9A-Fa-f]{2})/g, function (mm, h) { return String.fromCharCode(parseInt(h, 16)); });
+                toks.push({ t: 'name', v: nm, start: ns, end: i });
+                continue;
+            }
+            var ts = i, w = '';
+            while (i < n) { var wc = s.charCodeAt(i); if (qmteIsWs(wc) || qmteIsDelim(wc)) break; w += s.charAt(i); i++; }
+            if (w.length === 0) { i++; continue; }
+            if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(w)) toks.push({ t: 'num', v: parseFloat(w), start: ts, end: i });
+            else toks.push({ t: 'op', v: w, start: ts, end: i });
+        }
+        return toks;
+    }
+    // ── ToUnicode CMap parsing ──
+    function qmteHexBytes(hex) {
+        var b = new Uint8Array(Math.ceil(hex.length / 2));
+        for (var i = 0; i < b.length; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16) || 0;
+        return b;
+    }
+    function qmteUtf16Be(bytes) {
+        var s = '';
+        for (var i = 0; i + 1 < bytes.length; i += 2) s += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+        return s;
+    }
+    function qmteParseCMap(text) {
+        var map = {}, ranges = [], lens = {};
+        function grab(tag) {
+            var out = [], re = new RegExp('begin' + tag + '([\\s\\S]*?)end' + tag, 'g'), m;
+            while ((m = re.exec(text))) out.push(m[1]);
+            return out.join('\n');
+        }
+        var pairs = [], pm, pairRe = /<([0-9A-Fa-f]+)>/g;
+        var cs = grab('codespacerange');
+        while ((pm = pairRe.exec(cs))) pairs.push(pm[1]);
+        for (var i = 0; i + 1 < pairs.length; i += 2) lens[pairs[i].length / 2] = true;
+        var em, eRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+        var bf = grab('bfchar');
+        while ((em = eRe.exec(bf))) map[parseInt(em[1], 16)] = qmteUtf16Be(qmteHexBytes(em[2]));
+        var br = grab('bfrange'), lines = br.split('\n');
+        for (var li = 0; li < lines.length; li++) {
+            var line = lines[li], arrM = line.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]*)\]/);
+            if (arrM) {
+                var lo1 = parseInt(arrM[1], 16), dests = [], dm, dRe = /<([0-9A-Fa-f]+)>/g;
+                while ((dm = dRe.exec(arrM[3]))) dests.push(qmteUtf16Be(qmteHexBytes(dm[1])));
+                if (dests.length) ranges.push({ lo: lo1, hi: lo1 + dests.length - 1, arr: dests });
+                continue;
+            }
+            var seqM = line.match(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);
+            if (seqM) ranges.push({ lo: parseInt(seqM[1], 16), hi: parseInt(seqM[2], 16), base: qmteUtf16Be(qmteHexBytes(seqM[3])) });
+        }
+        var lensArr = Object.keys(lens).map(Number).sort(function (a, b) { return b - a; });
+        if (!lensArr.length) lensArr = [2];
+        return { map: map, ranges: ranges, lens: lensArr };
+    }
+    function qmteCMapLookup(cm, code) {
+        if (Object.prototype.hasOwnProperty.call(cm.map, code)) return cm.map[code];
+        for (var i = 0; i < cm.ranges.length; i++) {
+            var r = cm.ranges[i];
+            if (code >= r.lo && code <= r.hi) {
+                if (r.arr) return r.arr[code - r.lo];
+                var cps = Array.from(r.base);
+                if (!cps.length) return null;
+                cps[cps.length - 1] = String.fromCodePoint(cps[cps.length - 1].codePointAt(0) + (code - r.lo));
+                return cps.join('');
+            }
+        }
+        return null;
+    }
+    function qmteDecodeCMap(cm, bytes) {
+        var out = '', glyphs = [], i = 0;
+        while (i < bytes.length) {
+            var done = false;
+            for (var li = 0; li < cm.lens.length; li++) {
+                var L = cm.lens[li];
+                if (i + L > bytes.length) continue;
+                var code = 0;
+                for (var k = 0; k < L; k++) code = code * 256 + bytes[i + k];
+                var str = qmteCMapLookup(cm, code);
+                if (str !== null && str !== undefined) { out += str; glyphs.push({ code: code, str: str }); i += L; done = true; break; }
+            }
+            if (!done) return null;
+        }
+        return { text: out, glyphs: glyphs };
+    }
+    // ── WinAnsi + a compact Adobe Glyph List subset (Latin, punctuation,
+    //    symbols, common Greek) for fonts without a ToUnicode CMap ──
+    var QMTE_WINANSI_HIGH = { 128: 0x20AC, 130: 0x201A, 131: 0x0192, 132: 0x201E, 133: 0x2026, 134: 0x2020, 135: 0x2021, 136: 0x02C6, 137: 0x2030, 138: 0x0160, 139: 0x2039, 140: 0x0152, 142: 0x017D, 145: 0x2018, 146: 0x2019, 147: 0x201C, 148: 0x201D, 149: 0x2022, 150: 0x2013, 151: 0x2014, 152: 0x02DC, 153: 0x2122, 154: 0x0161, 155: 0x203A, 156: 0x0153, 158: 0x017E, 159: 0x0178 };
+    function qmteWinAnsi(code) {
+        if (code >= 0x20 && code <= 0x7E) return String.fromCharCode(code);
+        if (code >= 0xA0 && code <= 0xFF) return String.fromCharCode(code);
+        var h = QMTE_WINANSI_HIGH[code];
+        return h ? String.fromCharCode(h) : null;
+    }
+    var QMTE_AGL = (function () {
+        function C(cp) { return String.fromCharCode(cp); }
+        var m = {};
+        var punct = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~';
+        var punctNames = ['space', 'exclam', 'quotedbl', 'numbersign', 'dollar', 'percent', 'ampersand', 'quotesingle', 'parenleft', 'parenright', 'asterisk', 'plus', 'comma', 'hyphen', 'period', 'slash', 'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'colon', 'semicolon', 'less', 'equal', 'greater', 'question', 'at', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'bracketleft', 'backslash', 'bracketright', 'asciicircum', 'underscore', 'grave', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', 'braceleft', 'bar', 'braceright', 'asciitilde'];
+        for (var i = 0; i < punctNames.length && i < punct.length; i++) m[punctNames[i]] = punct.charAt(i);
+        var extra = { bullet: 0x2022, Euro: 0x20AC, sterling: 0x00A3, yen: 0x00A5, currency: 0x00A4, cent: 0x00A2, dagger: 0x2020, daggerdbl: 0x2021, ellipsis: 0x2026, emdash: 0x2014, endash: 0x2013, guilsinglleft: 0x2039, guilsinglright: 0x203A, guillemotleft: 0x00AB, guillemotright: 0x00BB, quoteleft: 0x2018, quoteright: 0x2019, quotedblleft: 0x201C, quotedblright: 0x201D, quotesinglbase: 0x201A, quotedblbase: 0x201E, perthousand: 0x2030, fi: 0xFB01, fl: 0xFB02, ff: 0xFB00, ffi: 0xFB03, ffl: 0xFB04, florin: 0x0192, copyright: 0x00A9, registered: 0x00AE, trademark: 0x2122, logicalnot: 0x00AC, exclamdown: 0x00A1, questiondown: 0x00BF, brokenbar: 0x00A6, minus: 0x2212, multiply: 0x00D7, divide: 0x00F7, plusminus: 0x00B1, degree: 0x00B0, mu: 0x00B5, paragraph: 0x00B6, section: 0x00A7, periodcentered: 0x00B7, middot: 0x00B7, ordmasculine: 0x00BA, ordfeminine: 0x00AA, onehalf: 0x00BD, onequarter: 0x00BC, threequarters: 0x00BE, ae: 0x00E6, AE: 0x00C6, oe: 0x0153, OE: 0x0152, germandbls: 0x00DF, ssharp: 0x00DF, thorn: 0x00FE, Thorn: 0x00DE, eth: 0x00F0, Eth: 0x00D0, dotlessi: 0x0131, Oslash: 0x00D8, oslash: 0x00F8, Lslash: 0x0141, lslash: 0x0142, Dstroke: 0x0110, dstroke: 0x0111, Hbar: 0x0126, hbar: 0x0127, Tbar: 0x0166, tbar: 0x0167, Eng: 0x014A, eng: 0x014B, breve: 0x02D8, caron: 0x02C7, dotaccent: 0x02D9, ogonek: 0x02DB, hungarumlaut: 0x02DD, ring: 0x02DA, circumflex: 0x02C6, tilde: 0x02DC, macron: 0x00AF, acute: 0x00B4, cedilla: 0x00B8, dieresis: 0x00A8, integral: 0x222B, summation: 0x2211, product: 0x220F, radical: 0x221A, infinity: 0x221E, approxequal: 0x2248, notequal: 0x2260, lessequal: 0x2264, greaterequal: 0x2265, Delta: 0x0394, Omega: 0x03A9, Sigma: 0x03A3, Pi: 0x03A0, Gamma: 0x0393, Alpha: 0x0391, Theta: 0x0398, Lambda: 0x039B, Xi: 0x039E, Phi: 0x03A6, Psi: 0x03A8, pi: 0x03C0, alpha: 0x03B1, beta: 0x03B2, gamma: 0x03B3, delta: 0x03B4, epsilon: 0x03B5, zeta: 0x03B6, eta: 0x03B7, theta: 0x03B8, iota: 0x03B9, kappa: 0x03BA, lambda: 0x03BB, nu: 0x03BD, xi: 0x03BE, rho: 0x03C1, sigma: 0x03C3, tau: 0x03C4, upsilon: 0x03C5, phi: 0x03C6, chi: 0x03C7, psi: 0x03C8, omega: 0x03C9, partialdiff: 0x2202, element: 0x2208, arrowleft: 0x2190, arrowright: 0x2192, arrowup: 0x2191, arrowdown: 0x2193, checkmark: 0x2713, heartsuit: 0x2665, diamondsuit: 0x2666, clubsuit: 0x2663, spadesuit: 0x2660 };
+        Object.keys(extra).forEach(function (k) { m[k] = C(extra[k]); });
+        var suffix = { acute: 0x0301, grave: 0x0300, circumflex: 0x0302, tilde: 0x0303, dieresis: 0x0308, macron: 0x0304, breve: 0x0306, caron: 0x030C, ring: 0x030A, cedilla: 0x0327, ogonek: 0x0328, dotaccent: 0x0307, hungarumlaut: 0x030B, commaaccent: 0x0326 };
+        var bases = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+        Object.keys(suffix).forEach(function (suf) {
+            for (var i = 0; i < bases.length; i++) {
+                var nm = bases.charAt(i) + suf;
+                if (!m[nm]) { try { m[nm] = (bases.charAt(i) + C(suffix[suf])).normalize('NFC'); } catch (e) {} }
+            }
+        });
+        m['Aring'] = C(0x00C5); m['aring'] = C(0x00E5); m['Scaron'] = C(0x0160); m['scaron'] = C(0x0161); m['Zcaron'] = C(0x017D); m['zcaron'] = C(0x017E); m['Scedilla'] = C(0x015E); m['scedilla'] = C(0x015F); m['Tcedilla'] = C(0x0162); m['tcedilla'] = C(0x0163); m['Gbreve'] = C(0x011E); m['gbreve'] = C(0x011F); m['Idotaccent'] = C(0x0130); m['Sacute'] = C(0x015A); m['sacute'] = C(0x015B); m['Cacute'] = C(0x0106); m['cacute'] = C(0x0107); m['Zacute'] = C(0x0179); m['zacute'] = C(0x017A); m['Zdotaccent'] = C(0x017B); m['zdotaccent'] = C(0x017C); m['Nacute'] = C(0x0143); m['nacute'] = C(0x0144); m['Racute'] = C(0x0154); m['racute'] = C(0x0155); m['Lacute'] = C(0x0139); m['lacute'] = C(0x013A); m['Ccaron'] = C(0x010C); m['ccaron'] = C(0x010D); m['Dcaron'] = C(0x010E); m['dcaron'] = C(0x010F); m['Ecaron'] = C(0x011A); m['ecaron'] = C(0x011B); m['Lcaron'] = C(0x013D); m['lcaron'] = C(0x013E); m['Ncaron'] = C(0x0147); m['ncaron'] = C(0x0148); m['Rcaron'] = C(0x0158); m['rcaron'] = C(0x0159); m['Tcaron'] = C(0x0164); m['tcaron'] = C(0x0165); m['Ohungarumlaut'] = C(0x0150); m['ohungarumlaut'] = C(0x0151); m['Uhungarumlaut'] = C(0x0170); m['uhungarumlaut'] = C(0x0171); m['Aogonek'] = C(0x0104); m['aogonek'] = C(0x0105); m['Eogonek'] = C(0x0118); m['eogonek'] = C(0x0119);
+        return m;
+    })();
+    function qmteGlyphName(name) {
+        if (!name) return null;
+        var dot = name.indexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        if (name.indexOf('_') >= 0) {
+            var parts = name.split('_'), out = '', ok = true;
+            for (var i = 0; i < parts.length; i++) { var p = qmteGlyphName(parts[i]); if (p === null) { ok = false; break; } out += p; }
+            return ok ? out : null;
+        }
+        if (Object.prototype.hasOwnProperty.call(QMTE_AGL, name)) return QMTE_AGL[name];
+        var mm = name.match(/^uni([0-9A-Fa-f]{4})$/);
+        if (mm) return String.fromCharCode(parseInt(mm[1], 16));
+        mm = name.match(/^u([0-9A-Fa-f]{4,6})$/);
+        if (mm) { var cp = parseInt(mm[1], 16); if (cp <= 0x10FFFF) return String.fromCodePoint(cp); return null; }
+        if (name.length === 1) return name;
+        return null;
+    }
+    // ── pdf-lib font dictionary → decoder / widths / style ──
+    function qmteNum(obj) { try { return (obj && typeof obj.asNumber === 'function') ? obj.asNumber() : null; } catch (e) { return null; } }
+    function qmteNameStr(obj) { try { if (!obj) return ''; if (typeof obj.asString === 'function') return obj.asString(); return String(obj); } catch (e) { return ''; } }
+    async function qmteFontInfo(doc, fd) {
+        var ctx = doc.context;
+        function L(o) { try { return ctx.lookup(o); } catch (e) { return o; } }
+        function G(d, n) { if (!d || typeof d.get !== 'function') return null; try { return L(d.get(PDFLib.PDFName.of(n))); } catch (e) { return null; } }
+        function S(d, n) { return qmteNameStr(G(d, n)).replace(/^\//, ''); }
+        var subtype = S(fd, 'Subtype'), baseFont = S(fd, 'BaseFont');
+        var cmap = null;
+        var tu = G(fd, 'ToUnicode');
+        if (tu && typeof tu.getContents === 'function') { var tb = await qmteStreamBytes(tu); if (tb) cmap = qmteParseCMap(qmteLatin1(tb)); }
+        var desc = G(fd, 'FontDescriptor');
+        var widthOf = null, dw = 1000;
+        if (subtype === 'Type0') {
+            var desc0 = null, dfs = G(fd, 'DescendantFonts');
+            if (dfs && typeof dfs.asArray === 'function') { var da = dfs.asArray(); if (da.length) desc0 = L(da[0]); }
+            if (desc0) {
+                if (!desc) desc = G(desc0, 'FontDescriptor');
+                dw = qmteNum(G(desc0, 'DW')) || 1000;
+                var map = {}, segs = [], warr = G(desc0, 'W');
+                if (warr && typeof warr.asArray === 'function') {
+                    var a = warr.asArray(), i = 0;
+                    while (i < a.length) {
+                        var c0 = qmteNum(a[i]); if (c0 === null) { i++; continue; }
+                        var second = L(a[i + 1]);
+                        if (second && typeof second.asArray === 'function') {
+                            var sub = second.asArray();
+                            for (var j = 0; j < sub.length; j++) map[c0 + j] = qmteNum(sub[j]) || 0;
+                            i += 2;
+                        } else {
+                            var c1 = qmteNum(second), wv = qmteNum(L(a[i + 2]));
+                            if (c1 !== null && wv !== null) segs.push({ lo: c0, hi: c1, w: wv });
+                            i += 3;
+                        }
+                    }
+                }
+                widthOf = function (code) {
+                    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+                    for (var i2 = 0; i2 < segs.length; i2++) if (code >= segs[i2].lo && code <= segs[i2].hi) return segs[i2].w;
+                    return dw;
+                };
+            }
+        } else {
+            var first = qmteNum(G(fd, 'FirstChar'));
+            var warrS = G(fd, 'Widths'), arrS = null;
+            if (warrS && typeof warrS.asArray === 'function') arrS = warrS.asArray().map(function (x) { return qmteNum(x) || 0; });
+            var missing = desc ? (qmteNum(G(desc, 'MissingWidth')) || 0) : 0;
+            widthOf = function (code) {
+                if (arrS && first !== null && code >= first && code < first + arrS.length) return arrS[code - first];
+                return missing || 600;
+            };
+        }
+        if (!widthOf) widthOf = function () { return 600; };
+        // decoder
+        var decoder = null, segLens = null;
+        if (subtype === 'Type0') {
+            if (cmap) { decoder = { decode: function (b) { return qmteDecodeCMap(cmap, b); }, confident: true }; segLens = cmap.lens; }
+            else {
+                var encName0 = S(fd, 'Encoding');
+                if (/UCS2/i.test(encName0)) {
+                    decoder = { decode: function (b) {
+                        if (b.length % 2) return null;
+                        var out = '', gs = [];
+                        for (var i3 = 0; i3 < b.length; i3 += 2) { var cd = (b[i3] << 8) | b[i3 + 1]; var st = String.fromCharCode(cd); out += st; gs.push({ code: cd, str: st }); }
+                        return { text: out, glyphs: gs };
+                    }, confident: false };
+                    segLens = [2];
+                } else segLens = [2];
+            }
+        } else {
+            var diffs = {}, baseName = '', encObj = G(fd, 'Encoding');
+            if (encObj && typeof encObj.get === 'function') {
+                baseName = S(encObj, 'BaseEncoding');
+                var darr = G(encObj, 'Differences');
+                if (darr && typeof darr.asArray === 'function') {
+                    var daa = darr.asArray(), cur = 0;
+                    for (var di = 0; di < daa.length; di++) {
+                        var dn = qmteNum(daa[di]);
+                        if (dn !== null) cur = dn;
+                        else { diffs[cur] = qmteNameStr(daa[di]).replace(/^\//, ''); cur++; }
+                    }
+                }
+            } else baseName = qmteNameStr(encObj).replace(/^\//, '');
+            if (cmap && cmap.lens.length === 1 && cmap.lens[0] === 1) {
+                decoder = { decode: function (b) { return qmteDecodeCMap(cmap, b); }, confident: true };
+                segLens = [1];
+            } else if (!/MacRoman|MacExpert|PDFDoc/i.test(baseName)) {
+                decoder = { decode: function (b) {
+                    var out = '', gs = [];
+                    for (var i4 = 0; i4 < b.length; i4++) {
+                        var code = b[i4], str;
+                        if (Object.prototype.hasOwnProperty.call(diffs, code)) { str = qmteGlyphName(diffs[code]); if (str === null) return null; }
+                        else { str = qmteWinAnsi(code); if (str === null) return null; }
+                        out += str; gs.push({ code: code, str: str });
+                    }
+                    return { text: out, glyphs: gs };
+                }, confident: true };
+                segLens = [1];
+            } else segLens = [1];
+        }
+        var flags = desc ? (qmteNum(G(desc, 'Flags')) || 0) : 0;
+        var bn = baseFont.toLowerCase();
+        var bold = (flags & 256) !== 0 || /bold|black|heavy|semibold|demibold/.test(bn);
+        var serif = (flags & 2) !== 0 || /times|serif|georgia|garamond|cambria|roman/.test(bn) && !/sans/.test(bn);
+        var mono = (flags & 1) !== 0 || /courier|mono|consol/.test(bn);
+        if (mono) serif = false;
+        var asc = desc ? qmteNum(G(desc, 'Ascent')) : null;
+        var dsc = desc ? qmteNum(G(desc, 'Descent')) : null;
+        if (asc === null || dsc === null) {
+            var bb = G(fd, 'FontBBox') || (desc ? G(desc, 'FontBBox') : null);
+            if (bb && typeof bb.asArray === 'function') { var ba = bb.asArray(); if (asc === null) asc = qmteNum(ba[3]); if (dsc === null) dsc = qmteNum(ba[1]); }
+        }
+        if (asc === null) asc = 800;
+        if (dsc === null) dsc = -200;
+        return { decoder: decoder, segLens: segLens, widthOf: widthOf, ascEm: asc / 1000, descEm: dsc / 1000, bold: bold, serif: serif, mono: mono, baseFont: baseFont, subtype: subtype };
+    }
+    async function qmtePageFonts(doc, node) {
+        var ctx = doc.context, resources = null, guard = 0;
+        while (node && guard++ < 12) {
+            var r = null;
+            try { r = ctx.lookup(node.get(PDFLib.PDFName.of('Resources'))); } catch (e) {}
+            if (r && typeof r.get === 'function') { resources = r; break; }
+            var par = null;
+            try { par = ctx.lookup(node.get(PDFLib.PDFName.of('Parent'))); } catch (e) {}
+            if (!par || typeof par.get !== 'function') break;
+            node = par;
+        }
+        var fonts = {}, formNames = {};
+        if (!resources) return { fonts: fonts, formNames: formNames };
+        var fontDict = null, xoDict = null;
+        try { fontDict = ctx.lookup(resources.get(PDFLib.PDFName.of('Font'))); } catch (e) {}
+        if (fontDict && typeof fontDict.entries === 'function') {
+            var entries = fontDict.entries();
+            for (var i = 0; i < entries.length; i++) {
+                var resName = entries[i][0].toString().replace(/^\//, '');
+                var fd = null;
+                try { fd = ctx.lookup(entries[i][1]); } catch (e) {}
+                if (fd && typeof fd.get === 'function') { try { fonts[resName] = await qmteFontInfo(doc, fd); } catch (e) { fonts[resName] = null; } }
+                else fonts[resName] = null;
+            }
+        }
+        try { xoDict = ctx.lookup(resources.get(PDFLib.PDFName.of('XObject'))); } catch (e) {}
+        if (xoDict && typeof xoDict.entries === 'function') {
+            var xe = xoDict.entries();
+            for (var j = 0; j < xe.length; j++) {
+                var xo = null;
+                try { xo = ctx.lookup(xe[j][1]); } catch (e) {}
+                var xoDictObj = xo ? (typeof xo.get === 'function' ? xo : xo.dict) : null;
+                if (xoDictObj && typeof xoDictObj.get === 'function') {
+                    var st = '';
+                    try { st = qmteNameStr(ctx.lookup(xoDictObj.get(PDFLib.PDFName.of('Subtype')))); } catch (e) {}
+                    if (st === '/Form') formNames[xe[j][0].toString().replace(/^\//, '')] = true;
+                }
+            }
+        }
+        return { fonts: fonts, formNames: formNames };
+    }
+    // ── the walk: simulate one page's content streams, collect text runs ──
+    async function qmteCollect(doc, pageIndex) {
+        var ctx = doc.context;
+        var page = doc.getPage(pageIndex);
+        var node = page.node;
+        var contentsObj = null;
+        try { contentsObj = node.get(PDFLib.PDFName.of('Contents')); } catch (e) {}
+        var streams = [], streamRefs = [];
+        var cL = null;
+        try { cL = ctx.lookup(contentsObj); } catch (e) {}
+        if (cL) {
+            if (typeof cL.getContents === 'function') { streams.push(cL); streamRefs.push((contentsObj instanceof PDFLib.PDFRef) ? contentsObj : null); }
+            else if (typeof cL.asArray === 'function') {
+                var ca = cL.asArray();
+                for (var ci = 0; ci < ca.length; ci++) {
+                    var st = null;
+                    try { st = ctx.lookup(ca[ci]); } catch (e) {}
+                    if (st && typeof st.getContents === 'function') { streams.push(st); streamRefs.push((ca[ci] instanceof PDFLib.PDFRef) ? ca[ci] : null); }
+                }
+            }
+        }
+        if (!streams.length) return { runs: [], streams: streams, streamRefs: streamRefs, anyText: false, hasForm: false };
+        var pf = await qmtePageFonts(doc, node);
+        var fonts = pf.fonts, formNames = pf.formNames;
+        var runs = [], anyText = false, hasForm = false;
+        var ctm = [1, 0, 0, 1, 0, 0], gstack = [];
+        var color = [0, 0, 0], csName = '';
+        var tm = [1, 0, 0, 1, 0, 0], tlm = [1, 0, 0, 1, 0, 0];
+        var fontRes = null, fontSize = 0, tc = 0, tw = 0, tz = 100, tl = 0, ts = 0;
+        var stateDirty = false, inInline = false;
+        var pendingRuns = [];
+        function stackNums(stack) { var o = []; for (var i = 0; i < stack.length; i++) if (stack[i].t === 'num') o.push(stack[i].v); return o; }
+        function colorHex() {
+            function h(v) { var n = Math.round(Math.max(0, Math.min(1, v)) * 255); var s = n.toString(16); return s.length < 2 ? '0' + s : s; }
+            return '#' + h(color[0]) + h(color[1]) + h(color[2]);
+        }
+        function glyphAdvance(info, g) {
+            var adv = (info.widthOf(g.code) / 1000) * fontSize + tc + (g.str === ' ' ? tw : 0);
+            return adv * (tz / 100);
+        }
+        function segFallback(info, bytes) {
+            var lens = (info && info.segLens && info.segLens.length) ? info.segLens : [1];
+            var L = lens[0], gs = [], i = 0;
+            while (i < bytes.length) {
+                var take = Math.min(L, bytes.length - i), code = 0;
+                for (var k = 0; k < take; k++) code = code * 256 + bytes[i + k];
+                gs.push({ code: code, str: null });
+                i += take;
+            }
+            return gs;
+        }
+        function doShow(parts, opKind, opStart, opEnd, si, aw, ac) {
+            var info = fontRes ? fonts[fontRes] : null;
+            if (!info) { anyText = true; stateDirty = true; return; }
+            var totalAdv = 0, decodedText = '', allDecoded = !!info.decoder, glyphCount = 0;
+            for (var pi = 0; pi < parts.length; pi++) {
+                var part = parts[pi];
+                if (part.adj !== undefined && part.adj !== null) { totalAdv += (-(part.adj) / 1000) * fontSize * (tz / 100); continue; }
+                var dec = null;
+                if (info.decoder) { try { dec = info.decoder.decode(part.bytes); } catch (e) { dec = null; } }
+                if (dec) {
+                    decodedText += dec.text;
+                    for (var gi = 0; gi < dec.glyphs.length; gi++) { totalAdv += glyphAdvance(info, dec.glyphs[gi]); glyphCount++; }
+                } else {
+                    allDecoded = false;
+                    var gs = segFallback(info, part.bytes);
+                    for (var gj = 0; gj < gs.length; gj++) { totalAdv += glyphAdvance(info, gs[gj]); glyphCount++; }
+                }
+            }
+            if (glyphCount > 0) anyText = true;
+            var tmBefore = tm.slice();
+            var m = qmteMatMul(tmBefore, ctm);
+            var ox = m[4] + ts * m[2], oy = m[5] + ts * m[3];
+            var sxv = Math.hypot(m[0], m[1]), syv = Math.hypot(m[2], m[3]);
+            tm = qmteMatMul([1, 0, 0, 1, totalAdv, 0], tmBefore);
+            if (!allDecoded || !decodedText || decodedText.trim().length === 0) return;
+            var horiz = sxv > 0.0001 && m[0] > 0 && Math.abs(m[1]) <= 0.02 * sxv;
+            var effSize = fontSize * (syv > 0.0001 ? syv : 1);
+            var run = {
+                id: runs.length, stream: si, start: opStart, end: opEnd, opKind: opKind,
+                aw: aw || 0, ac: ac || 0,
+                text: decodedText, nx: ox, ny: oy, w: totalAdv * sxv,
+                asc: info.ascEm * effSize, desc: info.descEm * effSize,
+                size: effSize, colorHex: colorHex(),
+                bold: info.bold, serif: info.serif, mono: info.mono,
+                tmAfter: tm.slice(), fixups: [],
+                editable: !!(info.decoder && info.decoder.confident && horiz && !stateDirty && streamRefs[si])
+            };
+            runs.push(run);
+            pendingRuns.push(run);
+        }
+        function pushFixup(fx) { for (var i = 0; i < pendingRuns.length; i++) pendingRuns[i].fixups.push(fx); pendingRuns = []; }
+        for (var si = 0; si < streams.length; si++) {
+            var rawBytes = await qmteStreamBytes(streams[si]);
+            if (!rawBytes) return { error: 'A content stream on this page could not be decoded, so its text was not touched.' };
+            var toks = qmteTokens(qmteLatin1(rawBytes));
+            var stack = [];
+            for (var ti = 0; ti < toks.length; ti++) {
+                var tok = toks[ti];
+                if (inInline) { if (tok.t === 'op' && tok.v === 'EI') inInline = false; continue; }
+                if (tok.t !== 'op') { stack.push(tok); continue; }
+                var op = tok.v;
+                var opStart = stack.length ? stack[0].start : tok.start;
+                if (op === 'q') { gstack.push({ ctm: ctm.slice(), color: color.slice(), csName: csName }); }
+                else if (op === 'Q') { var g = gstack.pop(); if (g) { ctm = g.ctm; color = g.color; csName = g.csName; } }
+                else if (op === 'cm') { var cn = stackNums(stack); if (cn.length >= 6) ctm = qmteMatMul(cn.slice(0, 6), ctm); }
+                else if (op === 'BT') { tm = [1, 0, 0, 1, 0, 0]; tlm = [1, 0, 0, 1, 0, 0]; stateDirty = false; pendingRuns = []; }
+                else if (op === 'ET') { pendingRuns = []; }
+                else if (op === 'Tc') { var n1 = stackNums(stack); if (n1.length) tc = n1[0]; }
+                else if (op === 'Tw') { var n2 = stackNums(stack); if (n2.length) tw = n2[0]; }
+                else if (op === 'Tz') { var n3 = stackNums(stack); if (n3.length) tz = n3[0]; }
+                else if (op === 'TL') { var n4 = stackNums(stack); if (n4.length) tl = n4[0]; }
+                else if (op === 'Ts') { var n5 = stackNums(stack); if (n5.length) ts = n5[0]; }
+                else if (op === 'Tf') {
+                    for (var fi = stack.length - 1; fi >= 0; fi--) { if (stack[fi].t === 'name') { fontRes = stack[fi].v; break; } }
+                    var fn = stackNums(stack); if (fn.length) fontSize = fn[fn.length - 1];
+                }
+                else if (op === 'Td' || op === 'TD') {
+                    var dn = stackNums(stack);
+                    if (dn.length >= 2) {
+                        if (pendingRuns.length) {
+                            var postTm = qmteMatMul([1, 0, 0, 1, dn[0], dn[1]], tlm);
+                            pushFixup({ start: opStart, end: tok.end, text: (op === 'TD' ? qmteFmt(-dn[1]) + ' TL ' : '') + qmteMatStr(postTm) });
+                        }
+                        if (op === 'TD') tl = -dn[1];
+                        tlm = qmteMatMul([1, 0, 0, 1, dn[0], dn[1]], tlm); tm = tlm.slice();
+                    }
+                }
+                else if (op === 'Tm') {
+                    var mn = stackNums(stack);
+                    if (mn.length >= 6) { tm = mn.slice(0, 6); tlm = mn.slice(0, 6); pendingRuns = []; }
+                }
+                else if (op === 'T*') {
+                    if (pendingRuns.length) pushFixup({ start: tok.start, end: tok.end, text: qmteMatStr(qmteMatMul([1, 0, 0, 1, 0, -tl], tlm)) });
+                    tlm = qmteMatMul([1, 0, 0, 1, 0, -tl], tlm); tm = tlm.slice();
+                }
+                else if (op === 'Tj') {
+                    var st1 = null;
+                    for (var sj = 0; sj < stack.length; sj++) if (stack[sj].t === 'str') st1 = stack[sj];
+                    if (st1) doShow([{ bytes: st1.bytes }], 'Tj', opStart, tok.end, si, 0, 0);
+                }
+                else if (op === 'TJ') {
+                    var parts = [], inArr = false;
+                    for (var pj = 0; pj < stack.length; pj++) {
+                        var pt = stack[pj];
+                        if (pt.t === '[') { inArr = true; continue; }
+                        if (pt.t === ']') { inArr = false; continue; }
+                        if (!inArr) continue;
+                        if (pt.t === 'str') parts.push({ bytes: pt.bytes });
+                        else if (pt.t === 'num') parts.push({ adj: pt.v });
+                    }
+                    if (parts.length) doShow(parts, 'TJ', opStart, tok.end, si, 0, 0);
+                }
+                else if (op === "'" || op === '"') {
+                    if (pendingRuns.length) pushFixup({ start: opStart, end: opStart, text: qmteMatStr(tlm) + ' ' });
+                    var stq = null, qn = stackNums(stack);
+                    for (var qj = 0; qj < stack.length; qj++) if (stack[qj].t === 'str') stq = stack[qj];
+                    var aw = 0, ac = 0;
+                    if (op === '"') { if (qn.length >= 2) { aw = qn[0]; ac = qn[1]; tw = aw; tc = ac; } }
+                    tlm = qmteMatMul([1, 0, 0, 1, 0, -tl], tlm); tm = tlm.slice();
+                    if (stq) doShow([{ bytes: stq.bytes }], (op === '"') ? 'DQ' : 'SQ', opStart, tok.end, si, aw, ac);
+                }
+                else if (op === 'rg') { var rn = stackNums(stack); if (rn.length >= 3) color = [rn[0], rn[1], rn[2]]; }
+                else if (op === 'g') { var gn = stackNums(stack); if (gn.length >= 1) color = [gn[0], gn[0], gn[0]]; }
+                else if (op === 'k') { var kn = stackNums(stack); if (kn.length >= 4) color = [(1 - kn[0]) * (1 - kn[3]), (1 - kn[1]) * (1 - kn[3]), (1 - kn[2]) * (1 - kn[3])]; }
+                else if (op === 'cs') { for (var cj = stack.length - 1; cj >= 0; cj--) if (stack[cj].t === 'name') { csName = stack[cj].v; break; } }
+                else if (op === 'sc' || op === 'scn') {
+                    var sn = stackNums(stack);
+                    if (sn.length === 3) color = [sn[0], sn[1], sn[2]];
+                    else if (sn.length === 1) color = [sn[0], sn[0], sn[0]];
+                    else if (sn.length === 4) color = [(1 - sn[0]) * (1 - sn[3]), (1 - sn[1]) * (1 - sn[3]), (1 - sn[2]) * (1 - sn[3])];
+                }
+                else if (op === 'Do') { for (var dj = stack.length - 1; dj >= 0; dj--) if (stack[dj].t === 'name') { if (formNames[stack[dj].v]) hasForm = true; break; } }
+                else if (op === 'BI') { inInline = true; }
+                stack = [];
+            }
+            for (var pr = 0; pr < pendingRuns.length; pr++) pendingRuns[pr].editable = false;
+            pendingRuns = [];
+        }
+        return { runs: runs, streams: streams, streamRefs: streamRefs, anyText: anyText, hasForm: hasForm };
+    }
+    function qmteRound2(v) { return Math.round(v * 100) / 100; }
+    async function qmteExtractRuns(pdfB64, pageNum1, extraRot) {
+        var doc = await PDFLib.PDFDocument.load(qmB64ToBytes(pdfB64), { ignoreEncryption: true });
+        var pageIndex = pageNum1 - 1;
+        var res = await qmteCollect(doc, pageIndex);
+        if (res.error) throw new Error(res.error);
+        var page = doc.getPage(pageIndex);
+        var crop = page.getCropBox();
+        var total = (((page.getRotation().angle + (extraRot || 0)) % 360) + 360) % 360;
+        var W = crop.width, H = crop.height;
+        function disp(px, py) {
+            if (total === 90) return [py, px];
+            if (total === 180) return [W - px, py];
+            if (total === 270) return [H - py, W - px];
+            return [px, H - py];
+        }
+        var out = [];
+        for (var i = 0; i < res.runs.length; i++) {
+            var r = res.runs[i];
+            var a = disp(r.nx, r.ny + r.desc), b = disp(r.nx + r.w, r.ny + r.asc);
+            out.push({
+                id: r.id, text: r.text,
+                x: qmteRound2(Math.min(a[0], b[0])), y: qmteRound2(Math.min(a[1], b[1])),
+                w: qmteRound2(Math.abs(b[0] - a[0])), h: qmteRound2(Math.abs(b[1] - a[1])),
+                size: qmteRound2(r.size), color: r.colorHex, editable: r.editable
+            });
+        }
+        return { runs: out, anyText: res.anyText, hasForm: res.hasForm };
+    }
+    async function qmteApplyEdit(pdfB64, pageNum1, runId, expectText, newText) {
+        var doc = await PDFLib.PDFDocument.load(qmB64ToBytes(pdfB64), { ignoreEncryption: true });
+        var pageIndex = pageNum1 - 1;
+        var res = await qmteCollect(doc, pageIndex);
+        if (res.error) throw new Error('This page could not be read safely, so nothing was changed.');
+        var run = null;
+        for (var i = 0; i < res.runs.length; i++) if (res.runs[i].id === runId) { run = res.runs[i]; break; }
+        if (!run) throw new Error('That text could not be found again. Please tap it once more.');
+        if (run.text !== expectText) throw new Error('The PDF changed since this text was read. Please tap the text again.');
+        if (!run.editable || !res.streamRefs[run.stream]) throw new Error('This text cannot be replaced safely in this PDF.');
+        // If the replacement needs the PNG fallback, make sure it exists
+        // BEFORE touching the document, so a failure changes nothing.
+        var png = null;
+        if (newText && !qmWinAnsiSafe(newText)) {
+            var fk = run.mono ? 'mono' : (run.serif ? 'serif' : 'sans');
+            png = (typeof qmTextPng === 'function') ? qmTextPng(newText, run.size, run.colorHex, run.bold, 0, 1, fk, 'left') : null;
+            if (!png) throw new Error('The new text has characters the built-in fonts cannot print, so nothing was changed.');
+        }
+        // 1) Remove the old text from its content stream. Replacement
+        // texts get a leading space: generators may butt the previous
+        // operator straight against the first operand (e.g. "Tf<...>Tj"),
+        // and the inserted numbers must not fuse with it ("Tf1").
+        var comp = ' ';
+        if (run.opKind === 'DQ') comp += qmteFmt(run.aw) + ' Tw ' + qmteFmt(run.ac) + ' Tc ';
+        comp += qmteMatStr(run.tmAfter);
+        var edits = [{ start: run.start, end: run.end, text: comp }];
+        for (var fi = 0; fi < run.fixups.length; fi++) edits.push({ start: run.fixups[fi].start, end: run.fixups[fi].end, text: ' ' + run.fixups[fi].text });
+        var stream = res.streams[run.stream];
+        var rawBytes = await qmteStreamBytes(stream);
+        if (!rawBytes) throw new Error('This page could not be rewritten safely, so nothing was changed.');
+        var s = qmteLatin1(rawBytes);
+        edits.sort(function (a, b) { return b.start - a.start; });
+        for (var ei = 0; ei < edits.length; ei++) s = s.substring(0, edits[ei].start) + edits[ei].text + s.substring(edits[ei].end);
+        var newBytes = qmteBytes(s);
+        var dict = stream.dict;
+        var kill = ['Filter', 'DecodeParms', 'F', 'FDecodeParms'];
+        for (var ki = 0; ki < kill.length; ki++) { try { dict.delete(PDFLib.PDFName.of(kill[ki])); } catch (e) {} }
+        try { dict.set(PDFLib.PDFName.of('Length'), PDFLib.PDFNumber.of(newBytes.length)); } catch (e) {}
+        doc.context.assign(res.streamRefs[run.stream], PDFLib.PDFRawStream.of(dict, newBytes));
+        // 2) Draw the replacement as real text at the same baseline.
+        if (newText) {
+            var page = doc.getPage(pageIndex);
+            var crop = page.getCropBox();
+            var colInt = parseInt(run.colorHex.substring(1), 16);
+            var rgb = PDFLib.rgb(((colInt >> 16) & 255) / 255, ((colInt >> 8) & 255) / 255, (colInt & 255) / 255);
+            if (!png) {
+                var fname = run.mono ? (run.bold ? PDFLib.StandardFonts.CourierBold : PDFLib.StandardFonts.Courier)
+                    : run.serif ? (run.bold ? PDFLib.StandardFonts.TimesRomanBold : PDFLib.StandardFonts.TimesRoman)
+                    : (run.bold ? PDFLib.StandardFonts.HelveticaBold : PDFLib.StandardFonts.Helvetica);
+                var font = await doc.embedFont(fname);
+                var lines = newText.split('\n');
+                for (var li = 0; li < lines.length; li++) {
+                    page.drawText(lines[li], { x: run.nx + crop.x, y: run.ny + crop.y - li * run.size * 1.22, size: run.size, font: font, color: rgb });
+                }
+            } else {
+                var img = await doc.embedPng(png.bytes);
+                var lineCount = newText.split('\n').length;
+                var yBot = run.ny + crop.y - png.ph / 2 - (lineCount - 1) * run.size * 1.22 / 2;
+                page.drawImage(img, { x: run.nx + crop.x, y: yBot, width: png.pw, height: png.ph });
+            }
+        }
+        var outBytes = await doc.save();
+        return { b64: qmBytesToB64(outBytes) };
     }
 
     window.__qmEditorExport = function (argsJson) {
