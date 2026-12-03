@@ -1818,14 +1818,20 @@ fun PdfEditorScreen(state: AppState) {
                             var down = awaitPointerEvent()
     while (down.type != PointerEventType.Press) down = awaitPointerEvent()
                             val c0 = down.changes.firstOrNull() ?: continue
+                            // Press + saari moves consume karo — warna
+                            // panel ka scroll container mouse-drag ko
+                            // beech me chheen leta tha aur signature
+                            // pehle 1-2 point par hi ruk jati thi
+                            // (page canvas wala handler yahi karta hai).
+                            c0.consume()
                             curStroke = listOf((c0.position.x / size.width) to (c0.position.y / size.height))
                             var done = false
                             while (!done) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull() ?: continue
                                 when (ev.type) {
-                                    PointerEventType.Move -> curStroke = curStroke + ((ch.position.x / size.width) to (ch.position.y / size.height))
-                                    PointerEventType.Release -> { done = true; if (curStroke.size > 1) sigStrokes = sigStrokes + listOf(curStroke); curStroke = emptyList() }
+                                    PointerEventType.Move -> { ch.consume(); curStroke = curStroke + ((ch.position.x / size.width) to (ch.position.y / size.height)) }
+                                    PointerEventType.Release -> { ch.consume(); done = true; if (curStroke.size > 1) sigStrokes = sigStrokes + listOf(curStroke); curStroke = emptyList() }
                                     else -> {}
                                 }
                             }
