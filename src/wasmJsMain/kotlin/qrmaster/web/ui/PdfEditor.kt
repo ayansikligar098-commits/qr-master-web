@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -62,7 +64,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1009,10 +1017,10 @@ fun PdfEditorScreen(state: AppState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 4.dp)) {
                         OutlinedButton(onClick = { mutateSelected { it.copy(rotation = (it.rotation - 15f + 360f) % 360f) } }) {
-                            Text("⟲ 15°", fontSize = 12.sp)
+                            Text("−15°", fontSize = 12.sp)
                         }
                         OutlinedButton(onClick = { mutateSelected { it.copy(rotation = (it.rotation + 15f) % 360f) } }) {
-                            Text("⟳ 15°", fontSize = 12.sp)
+                            Text("+15°", fontSize = 12.sp)
                         }
                         if (sel.rotation != 0f) {
                             TextButton(onClick = { mutateSelected { it.copy(rotation = 0f) } }) { Text("Reset", fontSize = 12.sp) }
@@ -1878,7 +1886,7 @@ fun PdfEditorScreen(state: AppState) {
                         }
                     }
                     TextButton(onClick = { savedSigs = savedSigs.filterIndexed { i, _ -> i != si }; persistSigs() }) {
-                        Text("✕", fontSize = 12.sp)
+                        Text("×", fontSize = 13.sp)
                     }
                 }
             }
@@ -2061,7 +2069,7 @@ fun PdfEditorScreen(state: AppState) {
                           Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                               Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
                               Spacer(Modifier.weight(1f))
-                              TextButton(onClick = closePanel) { Text("Close ✕", fontSize = 12.5.sp) }
+                              TextButton(onClick = closePanel) { Text("Close", fontSize = 12.5.sp) }
                           }
                           Spacer(Modifier.height(6.dp))
                           if (title == "Properties") Box(Modifier.weight(1f).fillMaxWidth()) { propsPanel() }
@@ -2088,13 +2096,35 @@ fun PdfEditorScreen(state: AppState) {
                     val btnPad = if (narrowVp) PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         else PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                     val pageNavBtns: @Composable () -> Unit = {
-                        OutlinedButton(onClick = { if (current > 0) { current--; selectedId = null; if (previews[current] == null) renderCurrent() } },
-                            enabled = current > 0, contentPadding = btnPad) { Text(if (narrowVp) "‹" else "‹ Prev", fontSize = if (narrowVp) 17.sp else 12.5.sp, maxLines = 1, softWrap = false) }
+                        if (narrowVp) {
+                            // Compact arrows: Material ke OutlinedButton
+                            // ki 58dp min-width chhoti screen par zoom
+                            // pill ko bahar dhakel deti thi (+ aadha
+                            // screen se bahar kat jata tha).
+                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color.White)
+                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                .clickable(enabled = current > 0) { if (current > 0) { current--; selectedId = null; if (previews[current] == null) renderCurrent() } }
+                                .alpha(if (current > 0) 1f else 0.4f), contentAlignment = Alignment.Center) {
+                                Text("‹", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { if (current > 0) { current--; selectedId = null; if (previews[current] == null) renderCurrent() } },
+                                enabled = current > 0, contentPadding = btnPad) { Text("‹ Prev", fontSize = 12.5.sp, maxLines = 1, softWrap = false) }
+                        }
                         Spacer(Modifier.width(if (narrowVp) 4.dp else 10.dp))
-                        Text("Page ${current + 1} / ${pages.size}", fontSize = 13.sp, color = NavyText, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                        Text("Page ${current + 1} / ${pages.size}", fontSize = if (narrowVp) 12.5.sp else 13.sp, color = NavyText, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                         Spacer(Modifier.width(if (narrowVp) 4.dp else 10.dp))
-                        OutlinedButton(onClick = { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } },
-                            enabled = current < pages.size - 1, contentPadding = btnPad) { Text(if (narrowVp) "›" else "Next ›", fontSize = if (narrowVp) 17.sp else 12.5.sp, maxLines = 1, softWrap = false) }
+                        if (narrowVp) {
+                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color.White)
+                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                .clickable(enabled = current < pages.size - 1) { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } }
+                                .alpha(if (current < pages.size - 1) 1f else 0.4f), contentAlignment = Alignment.Center) {
+                                Text("›", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } },
+                                enabled = current < pages.size - 1, contentPadding = btnPad) { Text("Next ›", fontSize = 12.5.sp, maxLines = 1, softWrap = false) }
+                        }
                     }
                     // ── Zoom control — viewer-style pill (Ayan, 3 Dec
                     // 2026: bank ke PDF viewer jaisa saaf zoom chahiye
@@ -2123,15 +2153,26 @@ fun PdfEditorScreen(state: AppState) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { stepZoom(-1) }, contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.width(42.dp)) {
+                                    modifier = Modifier.width(if (narrowVp) 34.dp else 42.dp)) {
                                     Text("−", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1, softWrap = false)
                                 }
                                 Box {
                                     TextButton(onClick = { zoomMenuOpen = true },
                                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
-                                        modifier = Modifier.width(78.dp)) {
-                                        Text("${(zoom * 100).roundToInt()}% ▾", fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
-                                            color = NavyText, maxLines = 1, softWrap = false)
+                                        modifier = Modifier.width(if (narrowVp) 66.dp else 78.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text("${(zoom * 100).roundToInt()}%", fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                                                color = NavyText, maxLines = 1, softWrap = false)
+                                            // ▾ font me nahi tha (tofu dabba
+                                            // dikhta tha) — Canvas ka teer.
+                                            Canvas(Modifier.size(width = 8.dp, height = 5.dp)) {
+                                                val tp = Path()
+                                                tp.moveTo(0f, 0f); tp.lineTo(size.width, 0f)
+                                                tp.lineTo(size.width / 2f, size.height); tp.close()
+                                                drawPath(tp, NavyText)
+                                            }
+                                        }
                                     }
                                     DropdownMenu(expanded = zoomMenuOpen, onDismissRequest = { zoomMenuOpen = false }) {
                                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { p ->
@@ -2152,7 +2193,7 @@ fun PdfEditorScreen(state: AppState) {
                                     }
                                 }
                                 TextButton(onClick = { stepZoom(1) }, contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.width(42.dp)) {
+                                    modifier = Modifier.width(if (narrowVp) 34.dp else 42.dp)) {
                                     Text("+", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1, softWrap = false)
                                 }
                             }
@@ -2171,9 +2212,9 @@ fun PdfEditorScreen(state: AppState) {
                             Spacer(Modifier.width(14.dp))
                             zoomBtns()
                             Spacer(Modifier.width(14.dp))
-                            EdToolBtn("↩ Undo", false, enabled = undoStack.isNotEmpty()) { undo() }
+                            EdToolBtn("Undo", false, enabled = undoStack.isNotEmpty()) { undo() }
                             Spacer(Modifier.width(6.dp))
-                            EdToolBtn("↪ Redo", false, enabled = redoStack.isNotEmpty()) { redo() }
+                            EdToolBtn("Redo", false, enabled = redoStack.isNotEmpty()) { redo() }
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = { tab = EdTab.Edit; wmPanel = false; propsOpen = !propsOpen }) {
                                 Text("Properties", fontSize = 12.5.sp, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal)
@@ -2201,13 +2242,13 @@ fun PdfEditorScreen(state: AppState) {
                     val railItemW = if (wide) 78.dp else 64.dp
                     val railEntries: @Composable () -> Unit = {
                         EdRailItem("Select", tab == EdTab.Edit && tool == EdTool.Select, railItemW,
-                            icon = { tint -> Text("➤", fontSize = 15.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Select }
+                            icon = { tint -> EdGlyphIcon("select", tint) }) { tab = EdTab.Edit; tool = EdTool.Select }
                         EdRailItem("Edit Text", tab == EdTab.Edit && tool == EdTool.EditText, railItemW,
                             icon = { tint -> QrIcon(IconKind.Edit, tint, size = 20.dp) }) { tab = EdTab.Edit; tool = EdTool.EditText }
                         EdRailItem("Add Text", tab == EdTab.Edit && tool == EdTool.Text, railItemW,
                             icon = { tint -> Text("T", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Text }
                         EdRailItem("Draw", tab == EdTab.Edit && tool == EdTool.Draw, railItemW,
-                            icon = { tint -> Text("✎", fontSize = 17.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Draw }
+                            icon = { tint -> EdGlyphIcon("draw", tint) }) { tab = EdTab.Edit; tool = EdTool.Draw }
                         Box {
                             var markOpen by remember { mutableStateOf(false) }
                             EdRailItem("Highlight", tab == EdTab.Edit && (tool == EdTool.Highlight || tool == EdTool.Underline ||
@@ -2226,7 +2267,7 @@ fun PdfEditorScreen(state: AppState) {
                             var shapeOpen by remember { mutableStateOf(false) }
                             EdRailItem("Shapes", tab == EdTab.Edit && (tool == EdTool.Rect || tool == EdTool.Ellipse || tool == EdTool.Line ||
                                 tool == EdTool.Check || tool == EdTool.Cross || tool == EdTool.Arrow), railItemW,
-                                icon = { tint -> Text("▢", fontSize = 18.sp, color = tint) }) { shapeOpen = true }
+                                icon = { tint -> EdGlyphIcon("shapes", tint) }) { shapeOpen = true }
                             DropdownMenu(expanded = shapeOpen, onDismissRequest = { shapeOpen = false }) {
                                 DropdownMenuItem(text = { Text("Rectangle") }, onClick = { tab = EdTab.Edit; tool = EdTool.Rect; shapeOpen = false })
                                 DropdownMenuItem(text = { Text("Ellipse") }, onClick = { tab = EdTab.Edit; tool = EdTool.Ellipse; shapeOpen = false })
@@ -2237,9 +2278,9 @@ fun PdfEditorScreen(state: AppState) {
                             }
                         }
                         EdRailItem("Redact", tab == EdTab.Edit && tool == EdTool.Redact, railItemW,
-                            icon = { tint -> Text("▬", fontSize = 16.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Redact }
+                            icon = { tint -> EdGlyphIcon("redact", tint) }) { tab = EdTab.Edit; tool = EdTool.Redact }
                         EdRailItem("Eraser", tab == EdTab.Edit && tool == EdTool.Eraser, railItemW,
-                            icon = { tint -> Text("▱", fontSize = 17.sp, color = tint) }) { tab = EdTab.Edit; tool = EdTool.Eraser }
+                            icon = { tint -> EdGlyphIcon("eraser", tint) }) { tab = EdTab.Edit; tool = EdTool.Eraser }
                         EdRailItem("Add Image", false, railItemW,
                             icon = { tint -> QrIcon(IconKind.Image, tint, size = 20.dp) }) { addImageFlow() }
                         EdRailItem("Signature", tab == EdTab.Sign, railItemW,
@@ -2255,14 +2296,14 @@ fun PdfEditorScreen(state: AppState) {
                                 drawLine(tint, Offset(s * 0.28f, s * 0.28f), Offset(s, s * 0.28f), w)
                             } }) { tab = EdTab.Edit; tool = EdTool.Crop }
                         EdRailItem("Rotate", false, railItemW,
-                            icon = { tint -> Text("↻", fontSize = 18.sp, color = tint) }) { rotateCurrentPage(90) }
+                            icon = { tint -> EdGlyphIcon("rotate", tint) }) { rotateCurrentPage(90) }
                         EdRailItem("Organize", tab == EdTab.Organize, railItemW,
                             icon = { tint -> QrIcon(IconKind.Grid, tint, size = 20.dp) }) { tab = EdTab.Organize }
                         EdRailItem("Pages", railOpen, railItemW,
                             icon = { tint -> QrIcon(IconKind.FileText, tint, size = 20.dp) }) { railOpen = !railOpen }
                         if (formFields.isNotEmpty()) {
                             EdRailItem("Form", tab == EdTab.Form, railItemW,
-                                icon = { tint -> Text("☑", fontSize = 16.sp, color = tint) }) { tab = EdTab.Form }
+                                icon = { tint -> EdGlyphIcon("form", tint) }) { tab = EdTab.Form }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -2438,9 +2479,9 @@ fun PdfEditorScreen(state: AppState) {
                                     verticalAlignment = Alignment.CenterVertically) {
                                     railEntries()
                                     EdRailItem("Undo", false, railItemW, enabled = undoStack.isNotEmpty(),
-                                        icon = { tint -> Text("↩", fontSize = 17.sp, color = tint) }) { undo() }
+                                        icon = { tint -> EdGlyphIcon("undo", tint) }) { undo() }
                                     EdRailItem("Redo", false, railItemW, enabled = redoStack.isNotEmpty(),
-                                        icon = { tint -> Text("↪", fontSize = 17.sp, color = tint) }) { redo() }
+                                        icon = { tint -> EdGlyphIcon("redo", tint) }) { redo() }
                                 }
                             }
                         }
@@ -2461,7 +2502,7 @@ fun PdfEditorScreen(state: AppState) {
                               Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                   Text(overlayTitle, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = NavyText)
                                   Spacer(Modifier.weight(1f))
-                                  TextButton(onClick = closePanel) { Text("Close ✕", fontSize = 12.5.sp) }
+                                  TextButton(onClick = closePanel) { Text("Close", fontSize = 12.5.sp) }
                               }
                               Spacer(Modifier.height(6.dp))
                               if (overlayTitle == "Properties") Box(Modifier.weight(1f).fillMaxWidth()) { propsPanel() }
@@ -2529,6 +2570,78 @@ fun EdToolBtn(text: String, selected: Boolean, enabled: Boolean = true, onClick:
     }
 }
 
+
+/** Rail/top-bar ke un tools ke haath se bane Canvas icon jinke
+ *  unicode nishan website ke font me hai hi nahi — ➤ ✎ ▢ ▬ ▱ ↻ ☑
+ *  ↩ ↪ jaise akshar khaali dabba (tofu) ban kar dikhte the (live
+ *  screenshot me pakda gaya). Har icon asal tool ki shakal ka hai:
+ *  cursor, kalam ki lakeer, aakritiyan, kala redact dabba, rubber,
+ *  ghumav-teer, form par sahi ka nishan, undo/redo ghumav-teer. */
+@Composable
+fun EdGlyphIcon(kind: String, tint: Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width
+        val sw = 1.7.dp.toPx()
+        when (kind) {
+            "select" -> {
+                val p = Path()
+                p.moveTo(s * 0.30f, s * 0.06f); p.lineTo(s * 0.30f, s * 0.92f)
+                p.lineTo(s * 0.50f, s * 0.72f); p.lineTo(s * 0.62f, s * 0.96f)
+                p.lineTo(s * 0.77f, s * 0.89f); p.lineTo(s * 0.65f, s * 0.65f)
+                p.lineTo(s * 0.88f, s * 0.65f); p.close()
+                drawPath(p, tint)
+            }
+            "draw" -> {
+                val p = Path()
+                p.moveTo(s * 0.08f, s * 0.80f)
+                p.cubicTo(s * 0.30f, s * 0.20f, s * 0.52f, s * 0.98f, s * 0.72f, s * 0.42f)
+                p.cubicTo(s * 0.80f, s * 0.24f, s * 0.88f, s * 0.20f, s * 0.94f, s * 0.30f)
+                drawPath(p, tint, style = Stroke(sw, cap = StrokeCap.Round))
+            }
+            "shapes" -> {
+                drawRect(tint, topLeft = Offset(s * 0.06f, s * 0.20f),
+                    size = Size(s * 0.52f, s * 0.52f), style = Stroke(sw))
+                drawCircle(tint, radius = s * 0.21f, center = Offset(s * 0.70f, s * 0.68f), style = Stroke(sw))
+            }
+            "redact" -> drawRoundRect(tint, topLeft = Offset(s * 0.04f, s * 0.34f),
+                size = Size(s * 0.92f, s * 0.32f), cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()))
+            "eraser" -> {
+                val p = Path()
+                p.moveTo(s * 0.30f, s * 0.12f); p.lineTo(s * 0.92f, s * 0.12f)
+                p.lineTo(s * 0.76f, s * 0.88f); p.lineTo(s * 0.14f, s * 0.88f); p.close()
+                drawPath(p, tint, style = Stroke(sw, join = StrokeJoin.Round))
+            }
+            "rotate" -> {
+                drawArc(tint, startAngle = 140f, sweepAngle = 260f, useCenter = false,
+                    topLeft = Offset(s * 0.14f, s * 0.14f), size = Size(s * 0.72f, s * 0.72f),
+                    style = Stroke(sw, cap = StrokeCap.Round))
+                val p = Path()
+                p.moveTo(s * 0.04f, s * 0.64f); p.lineTo(s * 0.30f, s * 0.58f); p.lineTo(s * 0.24f, s * 0.88f); p.close()
+                drawPath(p, tint)
+            }
+            "undo", "redo" -> {
+                val arc: DrawScope.() -> Unit = {
+                    drawArc(tint, startAngle = 100f, sweepAngle = 235f, useCenter = false,
+                        topLeft = Offset(s * 0.14f, s * 0.14f), size = Size(s * 0.72f, s * 0.72f),
+                        style = Stroke(sw, cap = StrokeCap.Round))
+                    val p = Path()
+                    p.moveTo(s * 0.22f, s * 0.80f); p.lineTo(s * 0.48f, s * 0.70f); p.lineTo(s * 0.44f, s * 0.96f); p.close()
+                    drawPath(p, tint)
+                }
+                if (kind == "redo") withTransform({ scale(-1f, 1f, Offset(s / 2f, s / 2f)) }) { arc() }
+                else arc()
+            }
+            "form" -> {
+                drawRect(tint, topLeft = Offset(s * 0.10f, s * 0.10f),
+                    size = Size(s * 0.80f, s * 0.80f), style = Stroke(sw))
+                val p = Path()
+                p.moveTo(s * 0.28f, s * 0.52f); p.lineTo(s * 0.45f, s * 0.68f); p.lineTo(s * 0.74f, s * 0.34f)
+                drawPath(p, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
 /** One entry of the editor's tool rail: icon upar, naam neeche —
  *  chuna hua tool Kitnook purple me bhara dikhta hai. */
 @Composable
@@ -2538,7 +2651,8 @@ fun EdRailItem(label: String, selected: Boolean, width: androidx.compose.ui.unit
     Column(
         Modifier.width(width).clip(RoundedCornerShape(10.dp))
             .background(if (selected) PurplePrimary else Color.Transparent)
-            .clickable(enabled = enabled) { onClick() }
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .semantics(mergeDescendants = true) {}
             .padding(vertical = 8.dp, horizontal = 2.dp)
             .alpha(if (enabled) 1f else 0.45f),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2754,7 +2868,7 @@ fun EdObjView(o: EdObj, zoom: Float, selected: Boolean) {
                     .border(1.5.dp, PurplePrimary, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("⟳", fontSize = 10.sp, color = PurplePrimary)
+                EdGlyphIcon("rotate", PurplePrimary, size = 10.dp)
             }
             if (o.type != "text") {
                 edHandles(o).forEach { hp ->
