@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261202c" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261203b" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -4865,10 +4865,31 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261202c"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261203b"></script>
 </head>
 <body>
 <div id="qm-app"></div>
+<script>
+    // Ad-bar collapse fix (2026-12-03): when qm-ads-off is toggled, #qm-app
+    // grows by the bar's height, but the Compose canvas keeps its boot-time
+    // size and leaves a dead pale strip at the bottom of every screen
+    // (proven live: canvas stuck at 794px in a 900px viewport after the
+    // 7s auto-collapse). Nudge the app with window resize events so it
+    // re-measures and fills the space (same probe: canvas 794 -> 900).
+    (function () {
+        var root = document.documentElement;
+        var was = root.classList.contains('qm-ads-off');
+        function nudge() {
+            [60, 450].forEach(function (ms) {
+                setTimeout(function () { window.dispatchEvent(new Event('resize')); }, ms);
+            });
+        }
+        new MutationObserver(function () {
+            var now = root.classList.contains('qm-ads-off');
+            if (now !== was) { was = now; nudge(); }
+        }).observe(root, { attributes: true, attributeFilter: ['class'] });
+    })();
+</script>
 <div id="qm-drop-overlay"><div class="qm-drop-box">Drop files here to add them</div></div>
 
 <!-- Adsterra — TOP banner bar (728x90 desktop / 320x50 mobile).

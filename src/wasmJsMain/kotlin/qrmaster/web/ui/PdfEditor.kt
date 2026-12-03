@@ -1,5 +1,6 @@
 package qrmaster.web.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -99,6 +101,7 @@ import kotlin.JsFun
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // ── PDF Editor (Smallpdf-style) ────────────────────────────────────────────
 // pdf.js renders page previews; the overlay objects live in Compose in
@@ -379,6 +382,11 @@ fun PdfEditorScreen(state: AppState) {
     // koi zoom button daba de to ye flag uske faisle ko default se
     // badalne nahi deta.
     var zoomTouched by remember { mutableStateOf(false) }
+    // Jis pdf.js scale par maujooda page previews bane hain. Aam taur
+    // par 2.0; bada zoom chunne par current page isse zyada scale par
+    // dobara render hota hai (neeche wala LaunchedEffect) taaki zoom
+    // asal re-render ho, sirf bitmap ka khinchna nahi.
+    var previewScale by remember { mutableStateOf(2.0) }
     var vpSize by remember { mutableStateOf(IntSize.Zero) } // measured page-viewport size, px
     val vScroll = rememberScrollState() // hoisted: page switches scroll back to the top
     var propsOpen by remember { mutableStateOf(false) } // Properties panel: on demand (selection / toggle), never permanent
@@ -460,7 +468,7 @@ fun PdfEditorScreen(state: AppState) {
             dims = dims + (idx to (595.28f to 841.89f))
             return true
         }
-        val scale = if (forThumb) 0.35 else 2.0
+        val scale = if (forThumb) 0.35 else previewScale
         val res = pdfCall("renderPage", buildJsonObject {
             put("pdf", b64); put("page", p.srcIndex + 1); put("scale", scale); put("rotation", p.extraRotation)
         }.toString(), 120_000)
@@ -571,7 +579,7 @@ fun PdfEditorScreen(state: AppState) {
         b64UndoStack = emptyList(); b64RedoStack = emptyList()
         textRuns = emptyMap(); textPageNote = emptyMap(); editRun = null
         formFields = emptyList()
-        zoom = 1f; zoomMode = "page"; propsOpen = false
+        zoom = 1f; zoomMode = "page"; previewScale = 2.0; propsOpen = false
         previews = emptyMap(); thumbs = emptyMap(); dims = emptyMap(); pageErrors = emptyMap()
         // Gate on page 1 actually rendering. The pdf-lib page count above
         // ignores encryption, so without this gate a password-protected
@@ -2177,6 +2185,21 @@ fun PdfEditorScreen(state: AppState) {
                                 if (abs(target - zoom) > 0.01f) zoom = target
                             }
                         }
+                        // Zoom badhne par current page ko bade scale
+                        // par dobara render karo — bada zoom dhundla
+                        // na pade (asal re-render; pw/ph points me hi
+                        // rehte hain, isliye layout/objects nahi
+                        // badalte). Sirf upar ki taraf: zoom ghatne
+                        // par maujooda tez render hi kaafi hai, aur
+                        // previewScale wahin ruk jata hai.
+                        LaunchedEffect(zoom, current) {
+                            val want = (zoom * 1.6).coerceIn(2.0, 4.0)
+                            if (want > previewScale + 0.25) {
+                                delay(300)
+                                previewScale = want
+                                renderCurrent()
+                            }
+                        }
                         LaunchedEffect(current) { vScroll.scrollTo(0) }
                         Column(Modifier.fillMaxSize().verticalScroll(vScroll)) {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -2221,13 +2244,67 @@ fun PdfEditorScreen(state: AppState) {
                         OutlinedButton(onClick = { if (current < pages.size - 1) { current++; selectedId = null; if (previews[current] == null) renderCurrent() } },
                             enabled = current < pages.size - 1, contentPadding = btnPad) { Text(if (narrowVp) "›" else "Next ›", fontSize = if (narrowVp) 17.sp else 12.5.sp, maxLines = 1, softWrap = false) }
                     }
+                    // ── Zoom control — viewer-style pill (Ayan, 3 Dec
+                    // 2026: bank ke PDF viewer jaisa saaf zoom chahiye
+                    // tha — "100%" ke aas-paas − aur +). Purane halke
+                    // TextButton aam user ko milte hi nahi the. Ab ek
+                    // gol safed pill hai: − | percentage ▾ | +, aur
+                    // percentage par tap karne se preset menu khulta
+                    // hai (50–200% + Fit Width + Fit Page), bilkul
+                    // aam PDF viewer ki tarah. − / + ek tay seedhi
+                    // (25%–300%) par chalte hain taaki har click par
+                    // percentage saaf number par ruke aur page asal
+                    // me bade/chhote scale par dobara bane.
+                    val zoomLadder = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
+                    fun stepZoom(dir: Int) {
+                        zoomTouched = true; zoomMode = "manual"
+                        zoom = if (dir > 0) zoomLadder.firstOrNull { it > zoom + 0.005f } ?: 3f
+                               else zoomLadder.lastOrNull { it < zoom - 0.005f } ?: 0.25f
+                    }
+                    var zoomMenuOpen by remember { mutableStateOf(false) }
                     val zoomBtns: @Composable () -> Unit = {
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = max(0.1f, zoom - 0.1f) }, contentPadding = btnPad) { Text("−", fontSize = 16.sp, maxLines = 1, softWrap = false) }
-                        Text("${(zoom * 100).toInt()}%", fontSize = 12.5.sp, color = NavyText, maxLines = 1, softWrap = false)
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = min(4f, zoom + 0.1f) }, contentPadding = btnPad) { Text("+", fontSize = 16.sp, maxLines = 1, softWrap = false) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "manual"; zoom = 1f }, contentPadding = btnPad) { Text("100%", fontSize = 12.5.sp, maxLines = 1, softWrap = false) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "width" }, contentPadding = btnPad) { Text("Fit Width", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) }
-                        TextButton(onClick = { zoomTouched = true; zoomMode = "page" }, contentPadding = btnPad) { Text("Fit Page", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            shadowElevation = 2.dp
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { stepZoom(-1) }, contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.width(42.dp)) {
+                                    Text("−", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1, softWrap = false)
+                                }
+                                Box {
+                                    TextButton(onClick = { zoomMenuOpen = true },
+                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                                        modifier = Modifier.width(78.dp)) {
+                                        Text("${(zoom * 100).roundToInt()}% ▾", fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                                            color = NavyText, maxLines = 1, softWrap = false)
+                                    }
+                                    DropdownMenu(expanded = zoomMenuOpen, onDismissRequest = { zoomMenuOpen = false }) {
+                                        listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { p ->
+                                            val activeP = zoomMode == "manual" && abs(zoom - p) < 0.01f
+                                            DropdownMenuItem(
+                                                text = { Text((if (activeP) "✓ " else "") + "${(p * 100).roundToInt()}%",
+                                                    fontWeight = if (activeP) FontWeight.Bold else FontWeight.Normal) },
+                                                onClick = { zoomTouched = true; zoomMode = "manual"; zoom = p; zoomMenuOpen = false })
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text((if (zoomMode == "width") "✓ " else "") + "Fit Width",
+                                                fontWeight = if (zoomMode == "width") FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { zoomTouched = true; zoomMode = "width"; zoomMenuOpen = false })
+                                        DropdownMenuItem(
+                                            text = { Text((if (zoomMode == "page") "✓ " else "") + "Fit Page",
+                                                fontWeight = if (zoomMode == "page") FontWeight.Bold else FontWeight.Normal) },
+                                            onClick = { zoomTouched = true; zoomMode = "page"; zoomMenuOpen = false })
+                                    }
+                                }
+                                TextButton(onClick = { stepZoom(1) }, contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.width(42.dp)) {
+                                    Text("+", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyText, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
                     }
                     if (narrowVp) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -2236,7 +2313,9 @@ fun PdfEditorScreen(state: AppState) {
                             TextButton(onClick = { railOpen = !railOpen }, contentPadding = btnPad) { Text("Pages", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (railOpen) FontWeight.Bold else FontWeight.Normal) }
                             TextButton(onClick = { propsOpen = !propsOpen }, contentPadding = btnPad) { Text("Properties", fontSize = 12.5.sp, maxLines = 1, softWrap = false, fontWeight = if (propsOpen) FontWeight.Bold else FontWeight.Normal) }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()) {
                             zoomBtns()
                         }
                     } else {
