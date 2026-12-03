@@ -1116,7 +1116,7 @@ private fun HeroHeadline() {
     )
     Spacer(Modifier.height(6.dp))
     Text(
-        "PDF, Photo, QR, Calculators, File Share and 39 useful tools — free, fast and easy. Most tools work without sign-up, right on your device.",
+        "PDF, Photo, QR, Calculators, File Share and ${totalToolCount()} useful tools — free, fast and easy. Most tools work without sign-up, right on your device.",
         fontSize = 13.5.sp, color = Color(0xFFC7D8FB), lineHeight = 19.sp
     )
 }

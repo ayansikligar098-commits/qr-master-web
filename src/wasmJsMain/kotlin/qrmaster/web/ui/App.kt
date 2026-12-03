@@ -324,7 +324,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
 
 /** Kul tool ginti asal catalogue se — ginti kabhi purani nahi padti
  *  (haath se likhi "39" asal 42 se peeche reh gayi thi, 2026-12-03). */
-private fun totalToolCount(): Int =
+internal fun totalToolCount(): Int =
     qrCatalog().size + pdfCatalog().size + imageCatalog().size +
         converterCatalog().size + fileCatalog().size + earnCatalog().size
 
