@@ -2093,6 +2093,12 @@ fun PdfConverterScreen(state: AppState) {
     var maskCorner by remember { mutableStateOf<List<Float>?>(null) }
     var maskSelected by remember { mutableStateOf<Int?>(null) }
     var maskDragRect by remember { mutableStateOf<List<Float>?>(null) }
+    // Undo history for the Mask editor: a snapshot of (all pages' boxes,
+    // the page it belongs to, the selection) taken BEFORE each committed
+    // change — a box drawn, deleted, cleared, moved or resized. Undo
+    // restores the newest snapshot. Capped so a long masking session
+    // cannot grow it without bound.
+    var maskHistory by remember { mutableStateOf<List<Triple<Map<Int, List<List<Float>>>, Int, Int?>>>(emptyList()) }
 
     fun renderMaskPage(page: Int) {
         val f = files.firstOrNull() ?: return
@@ -2134,12 +2140,14 @@ fun PdfConverterScreen(state: AppState) {
         maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
         maskBitmap = null; maskPageW = 0f; maskPageH = 0f
         maskCorner = null; maskSelected = null; maskDragRect = null
+        maskHistory = emptyList()
     }
     // Mask PDF: a newly loaded file starts with no boxes, on page 1.
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
         if (selectedTool == "Mask PDF" && files.isNotEmpty()) {
             maskBoxes = emptyMap(); maskPage = 1; maskTotal = null
             maskCorner = null; maskSelected = null; maskDragRect = null
+            maskHistory = emptyList()
             renderMaskPage(1)
         }
     }
@@ -2430,7 +2438,7 @@ fun PdfConverterScreen(state: AppState) {
                             )
                         }
                         "Mask PDF" -> {
-                            Text("Drag across anything private — an Aadhaar number, a photo, a signature — and it is covered with a solid black box in the downloaded PDF. You can also tap two opposite corners instead. Drag a box to move it; drag its corner square to make it bigger or smaller. Mask as many pages as you need; switch pages below.",
+                            Text("Drag across anything private — an Aadhaar number, a photo, a signature — and it is covered with a solid black box in the downloaded PDF. You can also tap two opposite corners instead. Drag a box to move it; drag its corner square to make it bigger or smaller. Made a mistake? Undo and Delete box sit just above the page. Mask as many pages as you need; switch pages below.",
                                 fontSize = 12.sp, color = MutedText)
                             Text("Masking hides the text on screen and in print, but the words underneath stay inside the file — it hides them, it does not erase them. Good for a masked copy to share; not certified removal.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2453,6 +2461,47 @@ fun PdfConverterScreen(state: AppState) {
                                     ) { Text("Next ›", fontSize = 12.5.sp) }
                                 }
                                 val boxes = maskBoxes[maskPage].orEmpty()
+                                // Action row ABOVE the page image, so Undo /
+                                // Delete are always reachable without
+                                // scrolling past the preview.
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val snap = maskHistory.lastOrNull()
+                                            if (snap != null) {
+                                                maskHistory = maskHistory.dropLast(1)
+                                                maskBoxes = snap.first
+                                                maskSelected = snap.third
+                                                maskCorner = null; maskDragRect = null
+                                                if (snap.second != maskPage) {
+                                                    maskPage = snap.second
+                                                    renderMaskPage(maskPage)
+                                                }
+                                            }
+                                        },
+                                        enabled = maskHistory.isNotEmpty(), shape = RoundedCornerShape(10.dp)
+                                    ) { Text("↩ Undo", fontSize = 12.5.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val sel = maskSelected
+                                            if (sel != null && sel in boxes.indices) {
+                                                maskHistory = (maskHistory + Triple(maskBoxes, maskPage, maskSelected)).takeLast(50)
+                                                val list = boxes.toMutableList(); list.removeAt(sel)
+                                                maskBoxes = maskBoxes + (maskPage to list); maskSelected = null
+                                            }
+                                        },
+                                        enabled = maskSelected != null, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("✕ Delete box", fontSize = 12.5.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (boxes.isNotEmpty()) {
+                                                maskHistory = (maskHistory + Triple(maskBoxes, maskPage, maskSelected)).takeLast(50)
+                                                maskBoxes = maskBoxes + (maskPage to emptyList()); maskSelected = null
+                                            }
+                                        },
+                                        enabled = boxes.isNotEmpty(), shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Clear this page", fontSize = 12.5.sp) }
+                                }
                                 Box(
                                     Modifier.fillMaxWidth()
                                         .aspectRatio(maskPageW / maskPageH)
@@ -2480,6 +2529,12 @@ fun PdfConverterScreen(state: AppState) {
                                                     val dispH = maskDisp.height.toFloat()
                                                     fun toPt(o: Offset) = (o.x * maskPageW / dispW) to (o.y * maskPageH / dispH)
                                                     val (sx0, sy0) = toPt(downChange.position)
+                                                    // State before this press: if the
+                                                    // gesture ends up changing the
+                                                    // boxes (draw / move / resize),
+                                                    // this becomes an Undo step.
+                                                    val boxesAtDown = maskBoxes
+                                                    val selectedAtDown = maskSelected
                                                     val list0 = maskBoxes[maskPage].orEmpty()
                                                     val sel0 = maskSelected?.takeIf { it in list0.indices }
                                                     // Corner-handle hit test on the
@@ -2646,6 +2701,19 @@ fun PdfConverterScreen(state: AppState) {
                                                             }
                                                         }
                                                     }
+                                                    // Undo step: the gesture changed
+                                                    // the boxes (a box was drawn, a
+                                                    // box moved, a box resized) —
+                                                    // remember how things were
+                                                    // before the press. A too-small
+                                                    // resize restores the old box,
+                                                    // so it compares equal and adds
+                                                    // no step; a plain tap or a
+                                                    // press that changed nothing
+                                                    // adds none either.
+                                                    if (!cancelled && maskBoxes != boxesAtDown) {
+                                                        maskHistory = (maskHistory + Triple(boxesAtDown, maskPage, selectedAtDown)).takeLast(50)
+                                                    }
                                                 }
                                             }
                                         }
@@ -2708,25 +2776,9 @@ fun PdfConverterScreen(state: AppState) {
                                     if (maskDragRect != null) "Release to set the box."
                                     else if (maskCorner != null) "First corner set — now tap the opposite corner of the area to hide."
                                     else if (totalBoxes == 0) "Drag across the text to hide — or tap one corner, then tap the opposite corner."
-                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it, or select it and remove it.",
+                                    else "$totalBoxes box(es) on ${maskBoxes.count { it.value.isNotEmpty() }} page(s) — drag a box to move it, drag a corner square to resize it. Delete box (above) removes the selected box; Undo takes back your last change.",
                                     fontSize = 12.sp, color = MutedText
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val sel = maskSelected
-                                            if (sel != null) {
-                                                val list = boxes.toMutableList(); list.removeAt(sel)
-                                                maskBoxes = maskBoxes + (maskPage to list); maskSelected = null
-                                            }
-                                        },
-                                        enabled = maskSelected != null, shape = RoundedCornerShape(10.dp)
-                                    ) { Text("Remove selected box", fontSize = 12.5.sp) }
-                                    OutlinedButton(
-                                        onClick = { maskBoxes = maskBoxes + (maskPage to emptyList()); maskSelected = null },
-                                        enabled = boxes.isNotEmpty(), shape = RoundedCornerShape(10.dp)
-                                    ) { Text("Clear this page", fontSize = 12.5.sp) }
-                                }
                             } else {
                                 Text("Could not render this page. Try another PDF.", fontSize = 12.5.sp, color = MutedText)
                             }
