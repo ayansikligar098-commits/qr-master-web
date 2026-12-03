@@ -170,15 +170,26 @@ fun InviteScreen(state: AppState) {
     var message by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf(false) }
     var cfgDays by remember { mutableStateOf(3 to 6) }
+    var cfgCoins by remember { mutableStateOf(100 to 200) }
 
     LaunchedEffect(state.user) {
         loading = true
         try {
             val cfg = loadWebConfig(null)
             cfgDays = cfg.referDaysNew to cfg.referDaysInviter
+            cfgCoins = cfg.coins.referralCoins to cfg.coins.referralJoinCoins
         } catch (e: Exception) { }
         if (state.user != null) {
             info = try { EarnApi.referralInfo() } catch (e: Exception) { null }
+            // Referral coins self-heal: code pehle lag chuka ho par
+            // coins wali call fail hui ho to dobara koshish — Worker
+            // exactly-once hai, dobara credit kabhi nahi hota.
+            if (info?.alreadyRedeemed == true) {
+                try {
+                    val uid = qrmaster.web.data.FirebaseApi.uid
+                    if (uid != null) qrmaster.web.data.CoinsApi.referralJoin("refjoin_$uid")
+                } catch (e: Exception) { }
+            }
             try {
                 val pending = window.localStorage.getItem("qm_pending_ref")
                 if (!pending.isNullOrBlank() && redeemInput.isBlank()) redeemInput = pending
@@ -190,7 +201,7 @@ fun InviteScreen(state: AppState) {
     val myCode = info?.myCode ?: state.profile?.referCode ?: ""
     val link = if (myCode.isNotBlank()) pageBaseUrl().trimEnd('/') + "/?ref=" + myCode else ""
 
-    ToolPage(IconKind.Users, "Invite & Earn", "Share your referral link — you both get free Premium days.") {
+    ToolPage(IconKind.Users, "Invite & Earn", "Share your referral link — you both get free Premium days and coins.") {
         item {
             WhiteCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -205,7 +216,7 @@ fun InviteScreen(state: AppState) {
                         CircularProgressIndicator(color = PurplePrimary, modifier = Modifier.size(22.dp))
                     } else {
                         Text(
-                            "When a new user joins with your code, they get ${cfgDays.first} days of Premium free and you get ${cfgDays.second} days.",
+                            "When a new user joins with your code, they get ${cfgDays.first} days of Premium free + ${cfgCoins.second} coins, and you get ${cfgDays.second} days of Premium + ${cfgCoins.first} coins.",
                             fontSize = 13.sp, color = MutedText
                         )
                         Text("Your referral code", fontSize = 12.5.sp, color = MutedText, fontWeight = FontWeight.Medium)
@@ -269,7 +280,8 @@ fun InviteScreen(state: AppState) {
                                     when (val r = EarnApi.redeemReferral(redeemInput, cfg)) {
                                         is qrmaster.web.data.RedeemOutcome.Ok -> {
                                             success = true
-                                            message = "🎉 ${r.days} days of Premium added to your account!"
+                                            message = "🎉 ${r.days} days of Premium added to your account!" +
+                                                (if (r.joinCoins > 0) " You also got ${r.joinCoins} coins." else "")
                                             try { window.localStorage.removeItem("qm_pending_ref") } catch (e: Exception) { }
                                             state.refreshProfile()
                                             info = try { EarnApi.referralInfo() } catch (e: Exception) { info }
@@ -369,7 +381,7 @@ private val SUPPORT_FAQS: List<Pair<String, String>> = listOf(
     "How do I get Premium?" to "Open Premium, choose a plan and pay online — Premium activates instantly after a successful payment. You can also redeem a coupon code shared by the admin.",
     "When can I withdraw my Spin & Earn money?" to "Withdrawals start at ₹20 and go up to ₹1,500 per request. The money is sent to your UPI ID after the admin approves the request.",
     "Why are my spins locked today?" to "Spins unlock after your daily check-in. Free members get 3 spins a day and Premium members get 5. Every spin wins coins.",
-    "How does the referral program work?" to "Share your referral link or code. A new user who joins with it gets 3 days of Premium free, and you get 6 days of Premium.",
+    "How does the referral program work?" to "Share your referral link or code. A new user who joins with it gets 3 days of Premium free and 200 coins, and you get 6 days of Premium and 100 coins.",
     "What are credits used for?" to "Credits unlock extras like the HD passport-photo sheet (10 credits per sheet). Buy credit packs from the Wallet, or get free credits with Premium plans.",
     "How long does support take to reply?" to "We usually reply within 24–48 hours. Replies appear right here in My Tickets, below the form."
 )

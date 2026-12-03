@@ -666,7 +666,7 @@ suspend fun EarnApi.referralInfo(): ReferralInfo? {
 }
 
 sealed interface RedeemOutcome {
-    data class Ok(val days: Int) : RedeemOutcome
+    data class Ok(val days: Int, val joinCoins: Int = 0) : RedeemOutcome
     data class Rejected(val message: String) : RedeemOutcome
 }
 
@@ -788,5 +788,17 @@ suspend fun EarnApi.redeemReferral(rawInput: String, cfg: WebConfig): RedeemOutc
         )
     }
     logReferAttempt(uid, myEmail, code, hash, "success", "", token)
-    return RedeemOutcome.Ok(daysNew)
+    // Naye user ke coins — Worker referrals/{uid} record padh kar
+    // tasdeek karke EK baar credit karta hai. Best-effort: fail ho
+    // to redeem phir bhi safal hai (Invite screen khulte hi dobara
+    // koshish; exactly-once bandish dobara credit rokti hai). Coins
+    // mile hon tabhi Ok me unki ginati jaati hai.
+    val joinCoins = try {
+        val ccfg = loadWebConfig(null).coins
+        if (ccfg.referralJoinCoins > 0) {
+            val r = CoinsApi.referralJoin("refjoin_$uid")
+            if (r.ok) ccfg.referralJoinCoins else 0
+        } else 0
+    } catch (e: Exception) { 0 }
+    return RedeemOutcome.Ok(daysNew, joinCoins)
 }

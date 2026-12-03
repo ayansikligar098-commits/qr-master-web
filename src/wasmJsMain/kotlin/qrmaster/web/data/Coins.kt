@@ -38,7 +38,8 @@ data class CoinWebConfig(
     val spinAdCoins: Int = 3,
     val welcomeCoins: Int = 200,
     val redeemUnlockAds: Int = 5,
-    val referralCoins: Int = 50,
+    val referralCoins: Int = 100,
+    val referralJoinCoins: Int = 200,
     val spinCoinPrizeDailyCap: Int = 20,
     val webSpinAdDailyCap: Int = 10,
     val webSpinAdEnabled: Boolean = true,
@@ -202,19 +203,17 @@ suspend fun fetchCoinHistory(token: String, uid: String, limit: Int = 100): List
 
 /**
  * Coin Spin ke shudh niyam — Android app ke CoinSpinLogic ki hu-ba-hu
- * copy (Ayan ka naya niyam 2026-12-02): aam pahiya SIRF 6 chhote hisse
- * (1, 5, 10, 2, 20, 15 — ghadi ki disha me, upar se), har spin par
- * coin pakka; ek din me aam spin se kul MAX 20 coins; Special Spin ke
- * hisse sirf 100/200 aur woh seema se bahar. Asal faisla + credit
- * Worker (appcoinprize) karta hai — yahan sirf hisaab/dikhana hai.
+ * copy (Ayan ka NAYA niyam 2026-12-03): aam pahiya 8 hisse (1, 5, 10,
+ * 2, 20, 15 + durlabh 100/200, Worker ke draw me ~1% har ek — ghadi
+ * ki disha me, upar se); roz ki coin seema NAHI hai (durlabhta hi
+ * taala hai); Special Spin ke hisse sirf 100/200. Asal faisla + poora
+ * credit Worker (appcoinprize) karta hai — yahan sirf hisaab/dikhana.
  */
 object CoinSpinLogic {
-    val SEGMENTS: List<Int> = listOf(1, 5, 10, 2, 20, 15)
+    val SEGMENTS: List<Int> = listOf(1, 5, 10, 2, 20, 15, 100, 200)
     val SPECIAL_SEGMENTS: List<Int> = listOf(100, 200)
-    const val SEGMENT_DEG = 60.0
+    const val SEGMENT_DEG = 45.0
     const val SPECIAL_SEGMENT_DEG = 180.0
-    const val DAILY_COIN_CAP = 20
-    const val CAP_MESSAGE = "You have earned today's spin coins. More coins tomorrow!"
 
     fun segmentIndex(coins: Int): Int {
         val i = SEGMENTS.indexOf(coins)
@@ -226,15 +225,11 @@ object CoinSpinLogic {
         return if (i >= 0) i else 0
     }
 
-    fun roomLeft(earnedToday: Int): Int = maxOf(0, DAILY_COIN_CAP - maxOf(0, earnedToday))
-
-    fun capReached(earnedToday: Int): Boolean = earnedToday >= DAILY_COIN_CAP
-
     /**
      * Aaj (IST) AAM spin se kamaye kul coins — coinTxns history se
      * (sirf type "spin_prize" + source "app_spin"; Special Spin
-     * (source "special_spin") is seema me NAHI gina jata — app aur
-     * Worker ki ginati bhi bilkul yahi hai).
+     * (source "special_spin") alag gina jata hai — app aur Worker ki
+     * ginati bhi bilkul yahi hai). Sirf ginati hai, koi seema nahi.
      */
     fun spinCoinsToday(history: List<CoinTxnWeb>, todayIst: String): Int {
         var sum = 0
@@ -380,14 +375,29 @@ object CoinsApi {
         )
 
     /**
+     * Referral se aaye NAYE user ke coins (2026-12-03) — redeem ka
+     * commit pehle hi referrals/{uid} (status "success") likh chuka
+     * hota hai; Worker wahi record server par padh kar tasdeek karke
+     * coins EK baar credit karta hai. Best-effort: fail ho to redeem
+     * fail NAHI hota; Invite screen khulte hi dobara koshish hoti hai
+     * aur exactly-once bandish dobara credit rokti hai.
+     */
+    suspend fun referralJoin(key: String): CallResult {
+        return post(
+            "/v1/coins/referral-join",
+            """{"idempotencyKey":${FirebaseApi.jsonStr(key)},"deviceHash":${FirebaseApi.jsonStr(webDeviceHash())}}"""
+        )
+    }
+
+    /**
      * Spin ka coin inaam — app wala hi Worker route (/v1/spin/
      * appcoinprize): server committed counters padh kar tasdeek
-     * karta hai, phir chhoti seedhi [1,2,5,10,15,20] me se — sirf
-     * jo roz ki bachi 20-coin seema me fit hon — inaam kheench kar
-     * POORA credit karta hai (katauti kabhi nahi). Key usi spin ke
-     * committed counters se banti hai; dobara bhejna surakshit hai
-     * (wahi inaam, dobara credit nahi). Jawab ka todayCount = aaj
-     * ke kul aam-spin coins (seema 20).
+     * karta hai, phir 8-hisso wali seedhi [1,2,5,10,15,20 + durlabh
+     * 100/200] me se inaam kheench kar POORA credit karta hai
+     * (katauti kabhi nahi; roz ki seema NAHI hai — durlabhta hi
+     * taala hai). Key usi spin ke committed counters se banti hai;
+     * dobara bhejna surakshit hai (wahi inaam, dobara credit nahi).
+     * Jawab ka todayCount = aaj ke kul aam-spin coins (sirf ginati).
      */
     suspend fun appSpinPrize(spinDate: String, usedToday: Int, giftUsed: Int, key: String): CallResult {
         return post(
@@ -399,8 +409,8 @@ object CoinsApi {
     /**
      * Special Spin — yahi route, special mode: counters ki tasdeek
      * nahi; server users.specialSpins se ek ghata kar bade hisson
-     * [100, 200] se inaam deta hai — roz ki seema se poori bahar.
-     * Jawab me specialSpins = bache hue Special Spins.
+     * [100, 200] se inaam deta hai. Jawab me specialSpins = bache
+     * hue Special Spins.
      */
     suspend fun appSpinSpecial(key: String): CallResult {
         return post(

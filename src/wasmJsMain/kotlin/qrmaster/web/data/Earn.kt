@@ -874,7 +874,8 @@ private fun parseWebConfig(fields: JsonObject): WebConfig {
             spinAdCoins = intOf("spinAdCoins", 3, 0, 1000),
             welcomeCoins = intOf("welcomeCoins", 200, 0, 100000),
             redeemUnlockAds = intOf("redeemUnlockAds", 5, 0, 100),
-            referralCoins = intOf("referralCoins", 50, 0, 10000),
+            referralCoins = intOf("referralCoins", 100, 0, 10000),
+            referralJoinCoins = intOf("referralJoinCoins", 200, 0, 10000),
             spinCoinPrizeDailyCap = intOf("spinCoinPrizeDailyCap", 20, 0, 100),
             webSpinAdDailyCap = intOf("webSpinAdDailyCap", 10, 0, 50),
             adSpinSmartlinkUrl = fields.eStr("adSpinSmartlinkUrl")
@@ -1093,13 +1094,10 @@ object EarnApi {
         if (!CheckinLogic.canSpin(user.checkinDate, today))
             return SpinOutcome.Rejected("CHECKIN", CHECKIN_MSG)
 
-        // Roz ki 20-coin seema ka pehla taala: seema bhar chuki ho to
-        // spin khulta hi nahi (kharch bhi nahi hota) — app wala hi
-        // pattern (history se ginati; Worker ki ginati asal hai).
+        // 2026-12-03: aam spin par roz ki coin seema NAHI rahi —
+        // 100/200 wapas hain aur durlabhta hi taala hai; Worker poora
+        // inaam credit karta hai. todayCoins sirf ginati ke liye hai.
         val todayCoins = try { loadSpinCoinsToday(today) } catch (e: Exception) { -1 }
-        if (todayCoins >= CoinSpinLogic.DAILY_COIN_CAP) {
-            return SpinOutcome.Rejected("COIN_CAP", CoinSpinLogic.CAP_MESSAGE)
-        }
 
         val premium = EarnUser.isPremium(email, user.premiumFlag, user.premiumUntilMs, nowMillis())
         val baseUsed = SpinLogic.usedForToday(user.spinDate, user.spinUsedToday, today)
@@ -1148,7 +1146,7 @@ object EarnApi {
                 verifyGiftUsed = postGift
             )
             prize.errorCode == "spin_coin_prize_cap" ->
-                SpinOutcome.Rejected("COIN_CAP", CoinSpinLogic.CAP_MESSAGE)
+                SpinOutcome.Rejected("COIN_CAP", "Spin coin rewards are done for now. More coins tomorrow!")
             else -> SpinOutcome.Ok(
                 // Prize call ka jawab nahi aaya — spin record ho gaya
                 // hai; UI isi key se (bina naya spin kharch kiye)
