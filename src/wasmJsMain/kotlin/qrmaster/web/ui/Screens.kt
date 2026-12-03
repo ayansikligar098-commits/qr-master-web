@@ -1355,12 +1355,15 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
+        ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
+        ToolCardDef("Protect PDF", "", "PDF Tools", IconKind.Shield, Color(0xFF991B1B), desc = "Lock a PDF with a password before sharing it") { it.openPdf("Protect PDF") },
     )
 fun imageCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Document Scanner", "", "Image Tools", IconKind.Scan, Color(0xFF2563EB), desc = "Scan documents with your camera") { it.navigate(Screen.Scanner) },
         ToolCardDef("Compress Image", "", "Image Tools", IconKind.Compress, Color(0xFFEA580C), desc = "Reduce image size without quality loss") { it.navigate(Screen.CompressImage) },
+        ToolCardDef("Compress to KB", "", "Image Tools", IconKind.Compress, Color(0xFF9D174D), desc = "Shrink a photo to an exact size in KB") { it.navigate(Screen.CompressKb) },
         ToolCardDef("Signature Maker", "", "Image Tools", IconKind.Edit, Color(0xFF1D4ED8), desc = "Make a clean signature from a photo") { it.navigate(Screen.SignatureMaker) },
         ToolCardDef("Crop & Flip", "", "Image Tools", IconKind.Swap, Color(0xFF0891B2), desc = "Crop, rotate and flip photos") { it.navigate(Screen.CropRotate) },
         ToolCardDef("Join Photos", "", "Image Tools", IconKind.Grid, Color(0xFF059669), desc = "Combine photos into one image") { it.navigate(Screen.JoinPhotos) },
@@ -2061,6 +2064,11 @@ fun PdfConverterScreen(state: AppState) {
     // Unlock PDF tool state: the password is kept only while this tool
     // is open and cleared on tool switch (see LaunchedEffect below).
     var unlockPassword by remember { mutableStateOf("") }
+    // Protect PDF tool state: the new password (typed twice so a typo
+    // cannot lock the user out of their own file) is kept only while
+    // this tool is open and cleared on tool switch.
+    var protectPassword by remember { mutableStateOf("") }
+    var protectConfirm by remember { mutableStateOf("") }
     // Scan to Text tool state: 'eng' reads English print, 'hin' reads
     // Hindi (Devanagari) mixed with English.
     var ocrLang by remember { mutableStateOf("eng") }
@@ -2101,7 +2109,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2111,6 +2119,8 @@ fun PdfConverterScreen(state: AppState) {
         files = emptyList()
         signFiles = emptyList()
         unlockPassword = ""
+        protectPassword = ""
+        protectConfirm = ""
         resultB64 = null; pageImages = emptyList(); pageCount = null
         resultMime = "application/pdf"
         resultText = null
@@ -2215,7 +2225,8 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
-                    Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309))
+                    Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
+                    Triple("Protect PDF", IconKind.Shield, Color(0xFF991B1B))
                 ).forEach { (name, icon, color) ->
                     Column(
                         Modifier.width(118.dp).height(96.dp)
@@ -2608,6 +2619,28 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Tip: e-Aadhaar PDFs usually open with the first 4 letters of your name in CAPITALS + your birth year.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Protect PDF" -> {
+                            Text("Locks the PDF with a password — only someone with the password can open it. Handy before sharing Aadhaar, PAN or bank papers on WhatsApp. The password never leaves your browser; the locked file opens in any PDF reader. Printing stays allowed; copying and editing are blocked.",
+                                fontSize = 12.sp, color = MutedText)
+                            OutlinedTextField(
+                                value = protectPassword,
+                                onValueChange = { protectPassword = it },
+                                label = { Text("New password") },
+                                singleLine = true, shape = RoundedCornerShape(10.dp),
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = protectConfirm,
+                                onValueChange = { protectConfirm = it },
+                                label = { Text("Type the password again") },
+                                singleLine = true, shape = RoundedCornerShape(10.dp),
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Use at least 4 characters — and remember it: a forgotten password cannot be recovered, not even by us.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Sign PDF" -> {
                             Text("Your signature is stamped onto the PDF — the file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
@@ -2706,11 +2739,13 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF to Text" -> "Convert to Text"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
+                            "Protect PDF" -> "Protect PDF"
                             else -> "Process"
                         },
                         enabled = files.isNotEmpty() && (selectedTool != "Merge PDF" || files.size >= 2)
                             && (selectedTool != "Sign PDF" || signFiles.isNotEmpty() || signName.isNotBlank())
                             && (selectedTool != "Unlock PDF" || unlockPassword.isNotBlank())
+                            && (selectedTool != "Protect PDF" || (protectPassword.length >= 4 && protectPassword == protectConfirm))
                             && (selectedTool != "Mask PDF" || maskBoxes.values.any { it.isNotEmpty() }),
                         busy = busy
                     ) {
@@ -2953,6 +2988,19 @@ fun PdfConverterScreen(state: AppState) {
                                     statusText = if (total != pages) "Unlocked $pages of $total pages — download the unlocked PDF."
                                         else "Unlocked $pages page(s) — download the unlocked PDF."
                                     recordHistory("Unlock PDF", "PDF unlocked", "$pages pages")
+                                }
+                            }
+                            "Protect PDF" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                if (protectPassword.length < 4) { errorText = "Use a password of at least 4 characters."; return@launch }
+                                if (protectPassword != protectConfirm) { errorText = "The two passwords do not match — type them again."; return@launch }
+                                runOp("protectPdf", "{\"pdf\":\"$b64\",\"password\":\"${pdfJsonEsc(protectPassword)}\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = "protected.pdf"
+                                    val pages = res.asyncStr("pages")
+                                    statusText = "Locked $pages page(s) with your password — download the protected PDF."
+                                    recordHistory("Protect PDF", "PDF protected", "$pages pages")
                                 }
                             }
                             "PDF to Images" -> scope.launch {

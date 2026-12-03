@@ -436,6 +436,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "pdf-to-text" -> state.openPdf("PDF to Text")
         "scan-to-text" -> state.openPdf("Scan to Text")
         "unlock-pdf" -> state.openPdf("Unlock PDF")
+        "protect-pdf" -> state.openPdf("Protect PDF")
         "pdf-editor" -> state.navigate(Screen.PdfEditor)
         "compress-pdf" -> state.navigate(Screen.CompressPdf)
         "compress-image" -> state.navigate(Screen.CompressImage)
