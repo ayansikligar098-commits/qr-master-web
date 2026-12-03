@@ -268,7 +268,7 @@ fun frozenWalletText(reason: String?): String =
  * the message says so plainly; otherwise a calm generic for the failure.
  */
 suspend fun userCommitError(code: String, token: String): String {
-    val u = try { freshUser(token) } catch (e: Exception) { null }
+    val u = try { EarnApi.freshUser(token) } catch (e: Exception) { null }
     if (u?.walletFrozen == true) return frozenWalletText(u.walletFreezeReason)
     return if (code == "DENIED") COMMIT_DENIED_MSG else COMMIT_FAILED_MSG
 }
