@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1848,8 +1849,12 @@ fun PdfEditorScreen(state: AppState) {
                     modifier = Modifier.align(Alignment.Center))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        // FlowRow: side panel (300dp) me saare button ek line me
+        // nahi aate — aadha kata "Place on Page" dikhta tha; ab
+        // button agli line par aa jate hain, scroll nahi karna padta.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()) {
             EdToolBtn("Clear", false, enabled = sigStrokes.isNotEmpty()) { sigStrokes = emptyList() }
             EdToolBtn("Save Signature", false, enabled = sigStrokes.isNotEmpty()) {
                 savedSigs = savedSigs + listOf(sigStrokes); persistSigs()
@@ -1893,8 +1898,8 @@ fun PdfEditorScreen(state: AppState) {
         // Type-a-signature: the name becomes a
         // placeable signature in a script style —
         // no drawing needed.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(value = typedName, onValueChange = { typedName = it },
                 label = { Text("Or type your name") }, singleLine = true,
                 shape = RoundedCornerShape(10.dp), modifier = Modifier.width(230.dp))
