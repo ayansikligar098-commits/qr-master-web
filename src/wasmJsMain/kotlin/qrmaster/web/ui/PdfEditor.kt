@@ -70,7 +70,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2620,16 +2619,19 @@ fun EdGlyphIcon(kind: String, tint: Color, size: androidx.compose.ui.unit.Dp = 2
                 drawPath(p, tint)
             }
             "undo", "redo" -> {
-                val arc: DrawScope.() -> Unit = {
-                    drawArc(tint, startAngle = 100f, sweepAngle = 235f, useCenter = false,
-                        topLeft = Offset(s * 0.14f, s * 0.14f), size = Size(s * 0.72f, s * 0.72f),
-                        style = Stroke(sw, cap = StrokeCap.Round))
-                    val p = Path()
-                    p.moveTo(s * 0.22f, s * 0.80f); p.lineTo(s * 0.48f, s * 0.70f); p.lineTo(s * 0.44f, s * 0.96f); p.close()
-                    drawPath(p, tint)
+                // Redo = Undo ka aaina (mirror) — kone ulta karke
+                // banaya hai, withTransform ki zaroorat nahi.
+                drawArc(tint, startAngle = if (kind == "undo") 100f else -155f, sweepAngle = 235f, useCenter = false,
+                    topLeft = Offset(s * 0.14f, s * 0.14f), size = Size(s * 0.72f, s * 0.72f),
+                    style = Stroke(sw, cap = StrokeCap.Round))
+                val p = Path()
+                if (kind == "undo") {
+                    p.moveTo(s * 0.22f, s * 0.80f); p.lineTo(s * 0.48f, s * 0.70f); p.lineTo(s * 0.44f, s * 0.96f)
+                } else {
+                    p.moveTo(s * 0.78f, s * 0.80f); p.lineTo(s * 0.52f, s * 0.70f); p.lineTo(s * 0.56f, s * 0.96f)
                 }
-                if (kind == "redo") withTransform({ scale(-1f, 1f, Offset(s / 2f, s / 2f)) }) { arc() }
-                else arc()
+                p.close()
+                drawPath(p, tint)
             }
             "form" -> {
                 drawRect(tint, topLeft = Offset(s * 0.10f, s * 0.10f),
