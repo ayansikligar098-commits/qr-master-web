@@ -2569,7 +2569,7 @@ fun PdfConverterScreen(state: AppState) {
                                                                 }
                                                             }
                                                             PointerEventType.Release -> { released = true; ch.consume() }
-                                                            PointerEventType.Cancel, PointerEventType.Exit -> cancelled = true
+                                                            PointerEventType.Exit -> cancelled = true
                                                             else -> {}
                                                         }
                                                     }
