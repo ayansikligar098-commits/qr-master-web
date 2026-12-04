@@ -513,7 +513,7 @@ fun JoinPhotosScreen(state: AppState) {
                             busy = false
                             if (res != null && res.asyncOk()) {
                                 resultUrl = res.asyncStr("dataUrl")
-                                resultInfo = "Joined image: ${res.asyncStr("w")} × ${res.asyncStr("h")} px"
+                                resultInfo = "Joined ${files.size} photos into one image: ${res.asyncStr("w")} × ${res.asyncStr("h")} px"
                                 recordHistory("Join Photos", "Photos joined", "${files.size} photos")
                             } else {
                                 state.toast(res?.asyncError() ?: "Join failed")
