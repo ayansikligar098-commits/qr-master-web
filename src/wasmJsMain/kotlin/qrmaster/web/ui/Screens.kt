@@ -1356,6 +1356,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
+        ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
         ToolCardDef("Protect PDF", "", "PDF Tools", IconKind.Shield, Color(0xFF991B1B), desc = "Lock a PDF with a password before sharing it") { it.openPdf("Protect PDF") },
@@ -2123,7 +2124,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2243,6 +2244,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("Sign PDF", IconKind.Edit, Color(0xFFD97706)),
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
+                    Triple("PDF to Excel", IconKind.FileText, Color(0xFF217346)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
@@ -2937,6 +2939,10 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Turns the PDF's text into an editable Word (.docx) file — the file never leaves your browser. Layout, images and tables are not kept; the text comes out as clean paragraphs. Scanned image-only PDFs have no text to convert.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "PDF to Excel" -> {
+                            Text("Turns a PDF's tables and text into an editable Excel (.xlsx) spreadsheet — each PDF page becomes a sheet, and columns are detected from the spacing between words, so a bill, statement or rate list lands in real cells. Numbers stay numbers. Scanned image-only PDFs have no text to convert.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "PDF to Text" -> {
                             Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3092,6 +3098,7 @@ fun PdfConverterScreen(state: AppState) {
                             "Sign PDF" -> "Sign PDF"
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
+                            "PDF to Excel" -> "Convert to Excel"
                             "PDF to Text" -> "Convert to Text"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
@@ -3288,6 +3295,17 @@ fun PdfConverterScreen(state: AppState) {
                                     resultMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                                     statusText = "Converted ${res.asyncStr("pages")} page(s) to Word — download the .docx file."
                                     recordHistory("PDF to Word", "PDF converted to Word", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "PDF to Excel" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("pdfToExcel", "{\"pdf\":\"$b64\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = "converted.xlsx"
+                                    resultMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to Excel — download the .xlsx file."
+                                    recordHistory("PDF to Excel", "PDF converted to Excel", "${res.asyncStr("pages")} pages")
                                 }
                             }
                             "PDF to Text" -> scope.launch {

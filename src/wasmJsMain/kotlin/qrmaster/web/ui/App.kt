@@ -274,6 +274,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "Organize PDF" -> "organize-pdf"
         "Sign PDF" -> "sign-pdf"
         "PDF to Word" -> "pdf-to-word"
+        "PDF to Excel" -> "pdf-to-excel"
         "PDF to Text" -> "pdf-to-text"
         "Unlock PDF" -> "unlock-pdf"
         "Protect PDF" -> "protect-pdf"
@@ -336,7 +337,7 @@ internal fun totalToolCount(): Int =
 private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "" -> "Kitnook — Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook — Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn — all your tools in one place."
     "all-tools" -> "All ${totalToolCount()} Tools — Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
-    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "17 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
+    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "18 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
     "image-tools" -> "Image Tools — Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
     "premium" -> "Kitnook Premium — Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
     "about" -> "About Kitnook — All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place — fast, free and easy for everyone."
@@ -374,6 +375,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "unlock-pdf" -> "Unlock PDF — Free Online Tool | Kitnook" to "Remove the password from a PDF you can open — free online tool."
     "pdf-to-images" -> "PDF to Images — Free Online Tool | Kitnook" to "Convert PDF pages into PNG or JPG images — free online tool. Files stay on your device."
     "pdf-to-word" -> "PDF to Word — Free Online Tool | Kitnook" to "Convert a PDF into an editable Word document — free online tool."
+    "pdf-to-excel" -> "PDF to Excel — Free Online Tool | Kitnook" to "Convert a PDF into an editable Excel spreadsheet — free online tool."
     "images-to-pdf" -> "Image to PDF — Free Online Tool | Kitnook" to "Turn photos into a single PDF — free online tool. Files stay on your device."
     "scanner" -> "Document Scanner — Free Online Tool | Kitnook" to "Scan documents with your camera and save clean PDFs — free online scanner."
     "compress-image" -> "Compress Image — Free Online Tool | Kitnook" to "Reduce image size without quality loss — free online image compressor."
@@ -441,6 +443,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "organize-pdf" -> state.openPdf("Organize PDF")
         "sign-pdf" -> state.openPdf("Sign PDF")
         "pdf-to-word" -> state.openPdf("PDF to Word")
+        "pdf-to-excel" -> state.openPdf("PDF to Excel")
         "pdf-to-text" -> state.openPdf("PDF to Text")
         "scan-to-text" -> state.openPdf("Scan to Text")
         "unlock-pdf" -> state.openPdf("Unlock PDF")
