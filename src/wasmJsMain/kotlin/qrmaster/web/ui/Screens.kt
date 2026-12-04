@@ -3293,7 +3293,7 @@ fun PdfConverterScreen(state: AppState) {
                                     resultB64 = res.asyncStr("b64")
                                     resultName = "converted.docx"
                                     resultMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to Word — download the .docx file."
+                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to Word — ${res.asyncStr("paragraphs")} paragraphs — download the .docx file."
                                     recordHistory("PDF to Word", "PDF converted to Word", "${res.asyncStr("pages")} pages")
                                 }
                             }
