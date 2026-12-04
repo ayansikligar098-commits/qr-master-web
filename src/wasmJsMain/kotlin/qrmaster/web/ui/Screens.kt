@@ -3194,7 +3194,8 @@ fun PdfConverterScreen(state: AppState) {
                                 runOp("setMeta", args) { res ->
                                     resultB64 = res.asyncStr("b64")
                                     resultName = "metadata.pdf"
-                                    statusText = "Metadata saved — download the updated PDF."
+                                    statusText = if (metaTitle.isBlank()) "Metadata saved — download the updated PDF."
+                                        else "Metadata saved — Title \"$metaTitle\" — download the updated PDF."
                                     recordHistory("PDF Metadata", "Metadata updated", metaTitle)
                                 }
                             }
