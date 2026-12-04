@@ -3304,7 +3304,7 @@ fun PdfConverterScreen(state: AppState) {
                                     resultB64 = res.asyncStr("b64")
                                     resultName = "converted.xlsx"
                                     resultMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to Excel — download the .xlsx file."
+                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to Excel — ${res.asyncStr("rows")} rows — download the .xlsx file."
                                     recordHistory("PDF to Excel", "PDF converted to Excel", "${res.asyncStr("pages")} pages")
                                 }
                             }
