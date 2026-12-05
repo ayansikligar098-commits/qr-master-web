@@ -3087,13 +3087,13 @@ fun PdfConverterScreen(state: AppState) {
                                             OutlinedTextField(
                                                 value = value,
                                                 onValueChange = { set(it.filter { c -> c.isDigit() || c == '.' }) },
-                                                label = { Text("$label mm", fontSize = 11.sp) },
+                                                label = { Text(label, fontSize = 11.sp) },
                                                 singleLine = true,
                                                 modifier = Modifier.width(78.dp)
                                             )
                                         }
                                     }
-                                    Text("Millimetres to cut from each edge — the blue box on the preview updates as you type.",
+                                    Text("All margins in mm — millimetres to cut from each edge; the blue box on the preview updates as you type.",
                                         fontSize = 12.sp, color = MutedText)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {

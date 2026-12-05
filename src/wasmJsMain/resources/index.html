@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261205a" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261205c" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -5191,7 +5191,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261205a"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261205c"></script>
 </head>
 <body>
 <div id="qm-app"></div>
@@ -5219,8 +5219,10 @@ function qmInspectPdf(bytes) {
 <div id="qm-drop-overlay"><div class="qm-drop-box">Drop files here to add them</div></div>
 
 <!-- Adsterra — TOP banner bar (728x90 desktop / 320x50 mobile).
-     Only the size matching the screen is loaded. Placement IDs:
-     728x90 = 32440132, 320x50 = 32440131. The bar reserves space at
+     Only the size matching the screen is loaded. Keys are
+     hostname-aware (see script): kitnook.xyz uses its own property
+     (728x90 = 32671528, 320x50 = 32671527), other hosts use the old
+     property (728x90 = 32440132, 320x50 = 32440131). The bar reserves space at
      the top (see --qm-ad-h) so it never covers the website; the x
      button removes it and gives the space back. -->
 <div id="qm-adbar">
@@ -5238,9 +5240,15 @@ function qmInspectPdf(bytes) {
             try { localStorage.setItem('qm_ads_closed', '1'); } catch (e) {}
         });
         var mobile = window.matchMedia('(max-width: 760px)').matches;
+        // Hostname-aware keys (2026-12-05): kitnook.xyz / www.kitnook.xyz
+        // use kitnook.xyz's OWN Adsterra property (Website ID 6254689:
+        // 320x50 = Placement 32671527, 728x90 = Placement 32671528);
+        // every other host (pages.dev fallbacks) keeps the old
+        // property's keys (Website ID 6223281: 32440131 / 32440132).
+        var kn = /(^|\.)kitnook\.xyz$/.test(location.hostname);
         var cfg = mobile
-            ? { key: '451f75b5c042ece317d0d268f39e9eab', width: 320, height: 50 }
-            : { key: '7885412e9847dc2656651b6d7137b15b', width: 728, height: 90 };
+            ? { key: kn ? '041daef7b8451babbf9cab287f785553' : '451f75b5c042ece317d0d268f39e9eab', width: 320, height: 50 }
+            : { key: kn ? 'd2e7fc5693d766e9bb699546381cf0ba' : '7885412e9847dc2656651b6d7137b15b', width: 728, height: 90 };
         window.atOptions = {
             'key': cfg.key,
             'format': 'iframe',
@@ -5269,7 +5277,8 @@ function qmInspectPdf(bytes) {
     })();
 </script>
 
-<!-- Adsterra — Native Banner card (Placement ID 32440130). DESKTOP ONLY:
+<!-- Adsterra — Native Banner card (hostname-aware: kitnook.xyz
+     Placement 32671520, other hosts Placement 32440130). DESKTOP ONLY:
      the card is height-capped (see CSS) and the native script is injected
      only on wide screens — on phones the card never appears and the
      script is never downloaded. Hides itself if no ad fills it. -->
@@ -5283,22 +5292,32 @@ function qmInspectPdf(bytes) {
         document.getElementById('qm-native-close').addEventListener('click', function () {
             document.documentElement.classList.add('qm-native-off');
         });
+        // Hostname-aware key (2026-12-05): kitnook.xyz / www.kitnook.xyz
+        // use kitnook.xyz's OWN native placement (Website ID 6254689,
+        // Placement 32671520); every other host keeps the old property's
+        // (Website ID 6223281, Placement 32440130). The container div is
+        // renamed to the matching id before the script loads.
+        var knNative = /(^|\.)kitnook\.xyz$/.test(location.hostname)
+            ? '69f0ce9977fe4518ec2cefbe2d45d348'
+            : '41e28eacebd3378a2157a63e3165516d';
+        var cEl = document.querySelector('#qm-native-card > div');
+        if (cEl) cEl.id = 'container-' + knNative;
         if (window.innerWidth > 760) {
             var s = document.createElement('script');
             s.async = true;
             s.setAttribute('fetchpriority', 'low');
             s.setAttribute('data-cfasync', 'false');
-            s.src = 'https://bauval.org/21/41e28eacebd3378a2157a63e3165516d';
+            s.src = 'https://bauval.org/21/' + knNative;
             document.getElementById('qm-native-card').appendChild(s);
             // Same late-fill grace as the top bar: a slow creative
             // can arrive just after the first check, so hide the
             // card only if its container is STILL empty at the
             // second check, 6s later.
             setTimeout(function () {
-                var c = document.getElementById('container-41e28eacebd3378a2157a63e3165516d');
+                var c = document.getElementById('container-' + knNative);
                 if (c && c.firstElementChild) return;
                 setTimeout(function () {
-                    var c2 = document.getElementById('container-41e28eacebd3378a2157a63e3165516d');
+                    var c2 = document.getElementById('container-' + knNative);
                     if (c2 && !c2.firstElementChild) document.documentElement.classList.add('qm-native-off');
                 }, 6000);
             }, 7000);
