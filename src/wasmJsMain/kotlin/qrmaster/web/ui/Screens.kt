@@ -111,7 +111,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -2163,17 +2162,17 @@ fun PdfConverterScreen(state: AppState) {
             val sizes = mutableMapOf<Int, Pair<Float, Float>>()
             (res["boxes"] as? JsonArray)?.forEach { el ->
                 val o = el.jsonObject
-                val p = o["page"]?.jsonPrimitive?.intOrNull ?: return@forEach
-                val x = o["x"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
-                val y = o["y"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
-                val w = o["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
-                val h = o["h"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
+                val p = o["page"]?.jsonPrimitive?.content?.toIntOrNull() ?: return@forEach
+                val x = o["x"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEach
+                val y = o["y"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEach
+                val w = o["w"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEach
+                val h = o["h"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEach
                 boxes[p] = listOf(x, y, w, h)
             }
             (res["sizes"] as? JsonArray)?.forEachIndexed { idx, el ->
                 val o = el.jsonObject
-                val w = o["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEachIndexed
-                val h = o["h"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEachIndexed
+                val w = o["w"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEachIndexed
+                val h = o["h"]?.jsonPrimitive?.content?.toDoubleOrNull()?.toFloat() ?: return@forEachIndexed
                 sizes[idx + 1] = w to h
             }
             // Flip bottom-left PDF points to top-left preview points.
