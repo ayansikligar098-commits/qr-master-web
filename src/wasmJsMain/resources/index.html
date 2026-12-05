@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261204e" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261205a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -1431,6 +1431,96 @@ function qmProtectPdfBytes(inputBytes, password) {
                     if (!xHasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
                     var xbytes = qmBuildXlsx(xsheets);
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(xbytes), pages: xtotal, rows: xrows });
+                } else if (op === 'cropPdfAuto') {
+                    // Crop PDF — auto-trim: render every page, find the
+                    // bounding box of everything darker than near-white,
+                    // and suggest it as the crop box (PDF points,
+                    // bottom-left origin, as pdf-lib's CropBox wants).
+                    // A blank page keeps its full box. Scanned pages with
+                    // a grey bed background trim to the scan edge, which
+                    // is still the honest content edge.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var apdf = await qmGetJsDoc(args.pdf);
+                    var apad = (typeof args.pad === 'number') ? args.pad : 6;
+                    var aboxes = [], asizes = [];
+                    for (var ap = 1; ap <= apdf.numPages; ap++) {
+                        var apg = await apdf.getPage(ap);
+                        var abase = apg.getViewport({ scale: 1 });
+                        var aw = abase.width, ah = abase.height;
+                        var ascale = Math.min(2, 1000 / Math.max(aw, ah));
+                        if (ascale <= 0) ascale = 1;
+                        var avp = apg.getViewport({ scale: ascale });
+                        var acv = document.createElement('canvas');
+                        acv.width = Math.max(1, Math.floor(avp.width)); acv.height = Math.max(1, Math.floor(avp.height));
+                        await apg.render({ canvasContext: acv.getContext('2d'), viewport: avp }).promise;
+                        var actx = acv.getContext('2d');
+                        var adata = actx.getImageData(0, 0, acv.width, acv.height).data;
+                        var minX = acv.width, minY = acv.height, maxX = -1, maxY = -1;
+                        for (var ay = 0; ay < acv.height; ay++) {
+                            var arow = ay * acv.width * 4;
+                            for (var ax = 0; ax < acv.width; ax++) {
+                                var ai = arow + ax * 4;
+                                if (adata[ai] < 240 || adata[ai + 1] < 240 || adata[ai + 2] < 240) {
+                                    if (ax < minX) minX = ax;
+                                    if (ax > maxX) maxX = ax;
+                                    if (ay < minY) minY = ay;
+                                    if (ay > maxY) maxY = ay;
+                                }
+                            }
+                        }
+                        var bx, by, bw, bh;
+                        if (maxX < 0) { bx = 0; by = 0; bw = aw; bh = ah; }
+                        else {
+                            bx = Math.max(0, minX / ascale - apad);
+                            var topPt = Math.max(0, minY / ascale - apad);
+                            var rightPt = Math.min(aw, (maxX + 1) / ascale + apad);
+                            var botPt = Math.min(ah, (maxY + 1) / ascale + apad);
+                            bw = Math.max(10, rightPt - bx);
+                            bh = Math.max(10, botPt - topPt);
+                            by = ah - botPt; // top-left -> bottom-left origin
+                        }
+                        aboxes.push({ page: ap, x: Math.round(bx * 10) / 10, y: Math.round(by * 10) / 10, w: Math.round(bw * 10) / 10, h: Math.round(bh * 10) / 10 });
+                        asizes.push({ w: Math.round(aw * 10) / 10, h: Math.round(ah * 10) / 10 });
+                    }
+                    try { apdf.destroy(); } catch (ae) {}
+                    qmSetAsync(key, { ok: true, boxes: aboxes, sizes: asizes, pages: apdf.numPages });
+                } else if (op === 'cropPdf') {
+                    // Crop PDF — apply: set the CropBox of each target
+                    // page (from explicit boxes, or from mm margins) and
+                    // save. Text and vectors stay intact — nothing is
+                    // re-rasterised, so the file stays searchable.
+                    var cdoc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
+                    var ctotal = cdoc.getPageCount();
+                    var ctargets = [];
+                    if (args.scope === 'page' && args.page) ctargets = [Math.max(1, Math.min(ctotal, args.page))];
+                    else for (var ci = 1; ci <= ctotal; ci++) ctargets.push(ci);
+                    var cbefore = '', cafter = '';
+                    ctargets.forEach(function (cp, cidx) {
+                        var cpage = cdoc.getPage(cp - 1);
+                        var mb = cpage.getMediaBox();
+                        var mw = mb.width, mh = mb.height;
+                        var cx = 0, cy = 0, cw = mw, ch = mh;
+                        if (args.boxes && args.boxes[cp]) {
+                            var cb = args.boxes[cp];
+                            cx = cb[0]; cy = cb[1]; cw = cb[2]; ch = cb[3];
+                        } else if (args.margins) {
+                            var mg = args.margins;
+                            cx = mg.l || 0; cy = mg.b || 0;
+                            cw = mw - (mg.l || 0) - (mg.r || 0);
+                            ch = mh - (mg.t || 0) - (mg.b || 0);
+                        }
+                        cx = Math.max(0, Math.min(cx, mw - 10));
+                        cy = Math.max(0, Math.min(cy, mh - 10));
+                        cw = Math.max(10, Math.min(cw, mw - cx));
+                        ch = Math.max(10, Math.min(ch, mh - cy));
+                        cpage.setCropBox(cx, cy, cw, ch);
+                        if (cidx === 0) {
+                            cbefore = Math.round(mw * 10) / 10 + ' × ' + Math.round(mh * 10) / 10;
+                            cafter = Math.round(cw * 10) / 10 + ' × ' + Math.round(ch * 10) / 10;
+                        }
+                    });
+                    var cbytes = await cdoc.save({ useObjectStreams: false });
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(cbytes), pages: ctargets.length, total: ctotal, before: cbefore, after: cafter });
                 } else if (op === 'appendTo') {
                     // Append every page of pdf2 to pdf (the PDF Editor's
                     // "Add pages from another PDF": the combined document
@@ -5101,7 +5191,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261204e"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261205a"></script>
 </head>
 <body>
 <div id="qm-app"></div>
@@ -5163,10 +5253,18 @@ function qmInspectPdf(bytes) {
         s.src = 'https://bauval.org/22/' + cfg.key;
         document.getElementById('qm-ad-slot').appendChild(s);
         // No empty white strip: if no ad fills the slot in time
-        // (blocked or no fill), collapse the bar on its own.
+        // (blocked or no fill), collapse the bar on its own. A
+        // slow fill can still arrive just after the first check
+        // (seen live: native creative at ~10s on a slow proxy
+        // day) — so check twice: hide only if the slot is STILL
+        // empty at the second check, 6s later.
         setTimeout(function () {
             var slot = document.getElementById('qm-ad-slot');
-            if (slot && !slot.querySelector('iframe')) root.classList.add('qm-ads-off');
+            if (slot && slot.querySelector('iframe')) return;
+            setTimeout(function () {
+                var slot2 = document.getElementById('qm-ad-slot');
+                if (slot2 && !slot2.querySelector('iframe')) root.classList.add('qm-ads-off');
+            }, 6000);
         }, 7000);
     })();
 </script>
@@ -5192,9 +5290,17 @@ function qmInspectPdf(bytes) {
             s.setAttribute('data-cfasync', 'false');
             s.src = 'https://bauval.org/21/41e28eacebd3378a2157a63e3165516d';
             document.getElementById('qm-native-card').appendChild(s);
+            // Same late-fill grace as the top bar: a slow creative
+            // can arrive just after the first check, so hide the
+            // card only if its container is STILL empty at the
+            // second check, 6s later.
             setTimeout(function () {
                 var c = document.getElementById('container-41e28eacebd3378a2157a63e3165516d');
-                if (c && !c.firstElementChild) document.documentElement.classList.add('qm-native-off');
+                if (c && c.firstElementChild) return;
+                setTimeout(function () {
+                    var c2 = document.getElementById('container-41e28eacebd3378a2157a63e3165516d');
+                    if (c2 && !c2.firstElementChild) document.documentElement.classList.add('qm-native-off');
+                }, 6000);
             }, 7000);
         } else {
             document.documentElement.classList.add('qm-native-off');

@@ -107,9 +107,13 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Image as SkiaImage
@@ -1357,6 +1361,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
+        ToolCardDef("Crop PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF0E7490), desc = "Trim white margins off PDF pages before printing") { it.openPdf("Crop PDF") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
         ToolCardDef("Protect PDF", "", "PDF Tools", IconKind.Shield, Color(0xFF991B1B), desc = "Lock a PDF with a password before sharing it") { it.openPdf("Protect PDF") },
@@ -2104,6 +2109,85 @@ fun PdfConverterScreen(state: AppState) {
     // cannot grow it without bound.
     var maskHistory by remember { mutableStateOf<List<Triple<Map<Int, List<List<Float>>>, Int, Int?>>>(emptyList()) }
 
+    // Crop PDF tool state: one keep-box per page in DISPLAYED page
+    // points, origin top-left (the Mask preview's coordinates). The
+    // JS auto-trim op returns bottom-left PDF points, so boxes are
+    // flipped on the way in and back on the way out.
+    var cropPage by remember { mutableStateOf(1) }
+    var cropTotal by remember { mutableStateOf<Int?>(null) }
+    var cropBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var cropPageW by remember { mutableStateOf(0f) }
+    var cropPageH by remember { mutableStateOf(0f) }
+    var cropLoading by remember { mutableStateOf(false) }
+    var cropBoxes by remember { mutableStateOf<Map<Int, List<Float>>>(emptyMap()) }
+    var cropSizes by remember { mutableStateOf<Map<Int, Pair<Float, Float>>>(emptyMap()) }
+    var cropMode by remember { mutableStateOf("auto") }
+    var cropScope by remember { mutableStateOf("all") }
+    var cropAnalysed by remember { mutableStateOf(false) }
+    var cropBusy by remember { mutableStateOf(false) }
+    var cropMarginTop by remember { mutableStateOf("") }
+    var cropMarginBottom by remember { mutableStateOf("") }
+    var cropMarginLeft by remember { mutableStateOf("") }
+    var cropMarginRight by remember { mutableStateOf("") }
+
+    fun renderCropPage(page: Int) {
+        val f = files.firstOrNull() ?: return
+        scope.launch {
+            if (ensurePdfLibsReady() != null) return@launch
+            val b64 = loadFileBase64(f.id) ?: return@launch
+            cropLoading = true; cropBitmap = null
+            val res = pdfCall("renderPage", "{\"pdf\":\"$b64\",\"page\":$page,\"scale\":1.6}", 120_000)
+            cropLoading = false
+            if (res != null && res.asyncOk() && cropPage == page) {
+                cropBitmap = res.asyncStr("image").let { decodeBitmapFromDataUrl(it) }
+                cropPageW = res.asyncStr("pw").toFloatOrNull() ?: 0f
+                cropPageH = res.asyncStr("ph").toFloatOrNull() ?: 0f
+                cropTotal = res.asyncStr("pages").toIntOrNull()
+            } else if (res != null && !res.asyncOk()) errorText = res.asyncError()
+        }
+    }
+
+    // Auto-trim: ask the JS op for the content box of every page, then
+    // show it on the preview so the user sees what will be kept.
+    fun analyseCrop() {
+        val f = files.firstOrNull() ?: return
+        scope.launch {
+            if (ensurePdfLibsReady() != null) return@launch
+            val b64 = loadFileBase64(f.id) ?: return@launch
+            cropBusy = true
+            val res = pdfCall("cropPdfAuto", "{\"pdf\":\"$b64\",\"pad\":6}", 300_000)
+            cropBusy = false
+            if (res == null) { errorText = "Auto-trim timed out. Try a smaller file."; return@launch }
+            if (!res.asyncOk()) { errorText = res.asyncError(); return@launch }
+            val boxes = mutableMapOf<Int, List<Float>>()
+            val sizes = mutableMapOf<Int, Pair<Float, Float>>()
+            (res["boxes"] as? JsonArray)?.forEach { el ->
+                val o = el.jsonObject
+                val p = o["page"]?.jsonPrimitive?.intOrNull ?: return@forEach
+                val x = o["x"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
+                val y = o["y"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
+                val w = o["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
+                val h = o["h"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEach
+                boxes[p] = listOf(x, y, w, h)
+            }
+            (res["sizes"] as? JsonArray)?.forEachIndexed { idx, el ->
+                val o = el.jsonObject
+                val w = o["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEachIndexed
+                val h = o["h"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: return@forEachIndexed
+                sizes[idx + 1] = w to h
+            }
+            // Flip bottom-left PDF points to top-left preview points.
+            val flipped = boxes.mapValues { (p, b) ->
+                val ph = sizes[p]?.second ?: cropPageH
+                listOf(b[0], ph - b[1] - b[3], b[2], b[3])
+            }
+            cropBoxes = flipped
+            cropSizes = sizes
+            cropAnalysed = true
+            statusText = "Content edges found on ${flipped.size} page(s) — the blue box on the preview is what will be kept. Tap Download Cropped PDF to download."
+        }
+    }
+
     fun renderMaskPage(page: Int) {
         val f = files.firstOrNull() ?: return
         scope.launch {
@@ -2124,7 +2208,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2145,6 +2229,10 @@ fun PdfConverterScreen(state: AppState) {
         maskBitmap = null; maskPageW = 0f; maskPageH = 0f
         maskCorner = null; maskSelected = null; maskDragRect = null
         maskHistory = emptyList()
+        cropBoxes = emptyMap(); cropPage = 1; cropTotal = null
+        cropBitmap = null; cropPageW = 0f; cropPageH = 0f
+        cropAnalysed = false; cropMode = "auto"; cropScope = "all"
+        cropMarginTop = ""; cropMarginBottom = ""; cropMarginLeft = ""; cropMarginRight = ""
     }
     // Mask PDF: a newly loaded file starts with no boxes, on page 1.
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
@@ -2153,6 +2241,14 @@ fun PdfConverterScreen(state: AppState) {
             maskCorner = null; maskSelected = null; maskDragRect = null
             maskHistory = emptyList()
             renderMaskPage(1)
+        }
+    }
+    // Crop PDF: a newly loaded file starts with no boxes, on page 1.
+    LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
+        if (selectedTool == "Crop PDF" && files.isNotEmpty()) {
+            cropBoxes = emptyMap(); cropPage = 1; cropTotal = null
+            cropAnalysed = false
+            renderCropPage(1)
         }
     }
 
@@ -2245,6 +2341,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
                     Triple("PDF to Excel", IconKind.FileText, Color(0xFF217346)),
+                    Triple("Crop PDF", IconKind.FileText, Color(0xFF0E7490)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
@@ -2943,6 +3040,127 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Turns a PDF's tables and text into an editable Excel (.xlsx) spreadsheet — each PDF page becomes a sheet, and columns are detected from the spacing between words, so a bill, statement or rate list lands in real cells. Numbers stay numbers. Scanned image-only PDFs have no text to convert.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Crop PDF" -> {
+                            Text("Cut the white margins off a scanned form, Aadhaar or certificate before printing — auto-trim finds the content edges, or set the margins yourself in millimetres. Text stays searchable; nothing is re-drawn as an image.",
+                                fontSize = 12.sp, color = MutedText)
+                            if (files.isEmpty()) {
+                                Text("Choose a PDF to start cropping.", fontSize = 12.5.sp, color = MutedText)
+                            } else if (cropLoading) {
+                                Text("Loading page $cropPage…", fontSize = 12.5.sp, color = MutedText)
+                            } else if (cropBitmap != null && cropPageW > 0f && cropPageH > 0f) {
+                                val total = pageCount ?: cropTotal ?: 0
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = { if (cropPage > 1) { cropPage -= 1; renderCropPage(cropPage) } },
+                                        enabled = cropPage > 1, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("‹ Prev", fontSize = 12.5.sp) }
+                                    Text("Page $cropPage of $total", fontSize = 13.sp, color = NavyText,
+                                        modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                    OutlinedButton(
+                                        onClick = { if (cropPage < total) { cropPage += 1; renderCropPage(cropPage) } },
+                                        enabled = cropPage < total, shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Next ›", fontSize = 12.5.sp) }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    FilterChip(
+                                        selected = cropMode == "auto", onClick = { cropMode = "auto" },
+                                        label = { Text("Auto-trim", fontSize = 12.5.sp) }, shape = RoundedCornerShape(20.dp)
+                                    )
+                                    FilterChip(
+                                        selected = cropMode == "manual", onClick = { cropMode = "manual" },
+                                        label = { Text("Set margins", fontSize = 12.5.sp) }, shape = RoundedCornerShape(20.dp)
+                                    )
+                                    if (cropMode == "auto") {
+                                        OutlinedButton(
+                                            onClick = { analyseCrop() }, enabled = !cropBusy,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) { Text(if (cropBusy) "Finding edges…" else "Find content edges", fontSize = 12.5.sp) }
+                                    }
+                                }
+                                if (cropMode == "manual") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        listOf(
+                                            Triple("Top", cropMarginTop, { v: String -> cropMarginTop = v }),
+                                            Triple("Bottom", cropMarginBottom, { v: String -> cropMarginBottom = v }),
+                                            Triple("Left", cropMarginLeft, { v: String -> cropMarginLeft = v }),
+                                            Triple("Right", cropMarginRight, { v: String -> cropMarginRight = v })
+                                        ).forEach { (label, value, set) ->
+                                            OutlinedTextField(
+                                                value = value,
+                                                onValueChange = { set(it.filter { c -> c.isDigit() || c == '.' }) },
+                                                label = { Text("$label mm", fontSize = 11.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier.width(78.dp)
+                                            )
+                                        }
+                                    }
+                                    Text("Millimetres to cut from each edge — the blue box on the preview updates as you type.",
+                                        fontSize = 12.sp, color = MutedText)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Apply to:", fontSize = 13.sp, color = NavyText)
+                                    FilterChip(
+                                        selected = cropScope == "all", onClick = { cropScope = "all" },
+                                        label = { Text("All pages", fontSize = 12.5.sp) }, shape = RoundedCornerShape(20.dp)
+                                    )
+                                    FilterChip(
+                                        selected = cropScope == "page", onClick = { cropScope = "page" },
+                                        label = { Text("This page only", fontSize = 12.5.sp) }, shape = RoundedCornerShape(20.dp)
+                                    )
+                                }
+                                // The keep-box for this page, in page
+                                // points (top-left origin). Auto-trim
+                                // boxes come from the analysis; manual
+                                // boxes are computed live from the mm
+                                // fields so the preview follows typing.
+                                val previewBox: List<Float>? = if (cropMode == "manual") {
+                                    val mm = 2.83465f
+                                    val t = (cropMarginTop.toFloatOrNull() ?: 0f) * mm
+                                    val b = (cropMarginBottom.toFloatOrNull() ?: 0f) * mm
+                                    val l = (cropMarginLeft.toFloatOrNull() ?: 0f) * mm
+                                    val r = (cropMarginRight.toFloatOrNull() ?: 0f) * mm
+                                    if (t + b >= cropPageH || l + r >= cropPageW) null
+                                    else listOf(l, t, cropPageW - l - r, cropPageH - t - b)
+                                } else cropBoxes[cropPage]
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .aspectRatio(cropPageW / cropPageH)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFF3F2FA))
+                                ) {
+                                    androidx.compose.foundation.Image(
+                                        cropBitmap!!, contentDescription = "Page $cropPage",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Canvas(Modifier.fillMaxSize()) {
+                                        previewBox?.let { b ->
+                                            val sx = size.width / cropPageW
+                                            val sy = size.height / cropPageH
+                                            val x0 = b[0] * sx; val y0 = b[1] * sy
+                                            val w = b[2] * sx; val h = b[3] * sy
+                                            val shade = Color.Black.copy(alpha = 0.45f)
+                                            // Shade everything outside the
+                                            // keep-box, then outline it.
+                                            drawRect(shade, topLeft = Offset(0f, 0f), size = Size(size.width, y0))
+                                            drawRect(shade, topLeft = Offset(0f, y0 + h), size = Size(size.width, size.height - y0 - h))
+                                            drawRect(shade, topLeft = Offset(0f, y0), size = Size(x0, h))
+                                            drawRect(shade, topLeft = Offset(x0 + w, y0), size = Size(size.width - x0 - w, h))
+                                            drawRect(Color(0xFF0E7490),
+                                                topLeft = Offset(x0, y0), size = Size(w, h),
+                                                style = Stroke(width = 3f))
+                                        }
+                                    }
+                                }
+                                Text(
+                                    if (previewBox == null && cropMode == "manual") "Margins are wider than the page — reduce them."
+                                    else if (previewBox == null) "Tap “Find content edges” and the blue box will show what will be kept."
+                                    else "The blue box is what will be kept — the shaded part is cut away. Check every page with Prev / Next, then tap Download Cropped PDF.",
+                                    fontSize = 12.sp, color = MutedText
+                                )
+                            } else {
+                                Text("Could not render this page. Try another PDF.", fontSize = 12.5.sp, color = MutedText)
+                            }
+                        }
                         "PDF to Text" -> {
                             Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3099,6 +3317,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
                             "PDF to Excel" -> "Convert to Excel"
+                            "Crop PDF" -> "Download Cropped PDF"
                             "PDF to Text" -> "Convert to Text"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
@@ -3109,7 +3328,8 @@ fun PdfConverterScreen(state: AppState) {
                             && (selectedTool != "Sign PDF" || signFiles.isNotEmpty() || signName.isNotBlank())
                             && (selectedTool != "Unlock PDF" || unlockPassword.isNotBlank())
                             && (selectedTool != "Protect PDF" || (protectPassword.length >= 4 && protectPassword == protectConfirm))
-                            && (selectedTool != "Mask PDF" || maskBoxes.values.any { it.isNotEmpty() }),
+                            && (selectedTool != "Mask PDF" || maskBoxes.values.any { it.isNotEmpty() })
+                            && (selectedTool != "Crop PDF" || cropMode == "manual" && ((cropMarginTop.toFloatOrNull() ?: 0f) > 0f || (cropMarginBottom.toFloatOrNull() ?: 0f) > 0f || (cropMarginLeft.toFloatOrNull() ?: 0f) > 0f || (cropMarginRight.toFloatOrNull() ?: 0f) > 0f) || cropMode == "auto" && cropAnalysed),
                         busy = busy
                     ) {
                         resultB64 = null; pageImages = emptyList()
@@ -3307,6 +3527,40 @@ fun PdfConverterScreen(state: AppState) {
                                     resultMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                                     statusText = "Converted ${res.asyncStr("pages")} page(s) to Excel — ${res.asyncStr("rows")} rows — download the .xlsx file."
                                     recordHistory("PDF to Excel", "PDF converted to Excel", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "Crop PDF" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                val scopeArg = if (cropScope == "page") ",\"scope\":\"page\",\"page\":$cropPage" else ",\"scope\":\"all\""
+                                if (cropMode == "manual") {
+                                    val mm = 2.83465f
+                                    val t = (cropMarginTop.toFloatOrNull() ?: 0f) * mm
+                                    val b = (cropMarginBottom.toFloatOrNull() ?: 0f) * mm
+                                    val l = (cropMarginLeft.toFloatOrNull() ?: 0f) * mm
+                                    val r = (cropMarginRight.toFloatOrNull() ?: 0f) * mm
+                                    runOp("cropPdf", "{\"pdf\":\"$b64\",\"margins\":{\"t\":$t,\"b\":$b,\"l\":$l,\"r\":$r}$scopeArg}") { res ->
+                                        resultB64 = res.asyncStr("b64")
+                                        resultName = "cropped.pdf"
+                                        resultMime = "application/pdf"
+                                        statusText = "Cropped ${res.asyncStr("pages")} page(s): ${res.asyncStr("before")} pt → ${res.asyncStr("after")} pt — download the cropped PDF."
+                                        recordHistory("Crop PDF", "PDF cropped", "${res.asyncStr("pages")} pages")
+                                    }
+                                } else {
+                                    // Flip preview boxes back to
+                                    // bottom-left PDF points for the op.
+                                    val boxesJson = cropBoxes.entries.joinToString(",") { (p, b) ->
+                                        val ph = cropSizes[p]?.second ?: cropPageH
+                                        val yBl = ph - b[1] - b[3]
+                                        "\"$p\":[${b[0]},$yBl,${b[2]},${b[3]}]"
+                                    }
+                                    runOp("cropPdf", "{\"pdf\":\"$b64\",\"boxes\":{$boxesJson}$scopeArg}") { res ->
+                                        resultB64 = res.asyncStr("b64")
+                                        resultName = "cropped.pdf"
+                                        resultMime = "application/pdf"
+                                        statusText = "Cropped ${res.asyncStr("pages")} page(s): ${res.asyncStr("before")} pt → ${res.asyncStr("after")} pt — download the cropped PDF."
+                                        recordHistory("Crop PDF", "PDF cropped", "${res.asyncStr("pages")} pages")
+                                    }
                                 }
                             }
                             "PDF to Text" -> scope.launch {
