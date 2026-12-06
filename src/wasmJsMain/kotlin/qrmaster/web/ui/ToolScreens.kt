@@ -69,6 +69,7 @@ import qrmaster.web.calc.AgeLogic
 import qrmaster.web.calc.BmiLogic
 import qrmaster.web.calc.CalcFormat
 import qrmaster.web.calc.CurrencyLogic
+import qrmaster.web.calc.GstLogic
 import qrmaster.web.calc.PercentLogic
 import qrmaster.web.calc.UnitLogic
 import qrmaster.web.calc.Ymd
@@ -1138,6 +1139,99 @@ fun PercentScreen(state: AppState) {
                                 1 -> "For example: from 100 to 125 — how much % change?"
                                 else -> "For example: ₹999 with 10% off — what do you pay?"
                             },
+                            fontSize = 13.sp, color = MutedText
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun GstScreen(state: AppState) {
+    // ── Amount + slab + direction → full GST breakdown ──
+    var amount by remember { mutableStateOf("") }
+    var rateText by remember { mutableStateOf("18") }
+    var inclusive by remember { mutableStateOf(false) } // false = add GST, true = price includes GST
+    val amt = amount.toDoubleOrNull()
+    val rate = rateText.toDoubleOrNull()
+    val result: GstLogic.GstResult? = when {
+        amt == null || rate == null -> null
+        amt < 0 || rate < 0 || rate > 100 -> null
+        inclusive -> GstLogic.removeGst(amt, rate)
+        else -> GstLogic.addGst(amt, rate)
+    }
+    val error: String? = when {
+        amount.isBlank() -> null
+        amt == null -> "Please enter a valid amount."
+        amt < 0 -> "Amount cannot be negative."
+        rate == null -> "Please pick a GST rate."
+        rate < 0 || rate > 100 -> "GST rate must be between 0% and 100%."
+        else -> null
+    }
+    val resultLine: String? = result?.let {
+        val r = CalcFormat.number(rate ?: 0.0)
+        if (inclusive)
+            "₹${CalcFormat.money(amt!!)} includes $r% GST — base ₹${CalcFormat.money(it.base)}, GST ₹${CalcFormat.money(it.gst)} (CGST ₹${CalcFormat.money(it.cgst)} + SGST ₹${CalcFormat.money(it.sgst)})"
+        else
+            "₹${CalcFormat.money(amt!!)} + $r% GST = ₹${CalcFormat.money(it.total)} (GST ₹${CalcFormat.money(it.gst)}: CGST ₹${CalcFormat.money(it.cgst)} + SGST ₹${CalcFormat.money(it.sgst)})"
+    }
+
+    // Record settled results in History (debounced — typing through
+    // partial numbers must not spam the log).
+    LaunchedEffect(resultLine) {
+        if (resultLine != null) {
+            delay(1200)
+            recordHistory("GST Calculator", "GST calculated", resultLine)
+        }
+    }
+
+    ToolPage(IconKind.Percent, "GST Calculator", "Add GST to a price, or find the GST hidden inside one — with the CGST + SGST split.") {
+        item {
+            WhiteCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("GST rate", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        GstLogic.SLABS.forEach { slab ->
+                            FilterChip(
+                                selected = rate == slab,
+                                onClick = { rateText = slab.toInt().toString() },
+                                label = { Text("${slab.toInt()}%", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF059669), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("Add GST", "Price includes GST").forEachIndexed { i, m ->
+                            FilterChip(
+                                selected = inclusive == (i == 1),
+                                onClick = { inclusive = i == 1 },
+                                label = { Text(m, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF059669), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = amount, onValueChange = { amount = it },
+                        label = { Text(if (inclusive) "Price (with GST) ₹" else "Price (without GST) ₹") },
+                        singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (result != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Base price  ₹${CalcFormat.money(result.base)}", fontSize = 15.sp, color = NavyText)
+                            Text("GST (${CalcFormat.number(rate!!)}%)  ₹${CalcFormat.money(result.gst)}", fontSize = 15.sp, color = NavyText)
+                            Text("CGST  ₹${CalcFormat.money(result.cgst)}  +  SGST  ₹${CalcFormat.money(result.sgst)}", fontSize = 15.sp, color = NavyText)
+                            Text("Total  ₹${CalcFormat.money(result.total)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
+                        }
+                    } else {
+                        Text(
+                            error ?: "Type an amount — for example, ₹1,000 at 18% GST.",
                             fontSize = 13.sp, color = MutedText
                         )
                     }

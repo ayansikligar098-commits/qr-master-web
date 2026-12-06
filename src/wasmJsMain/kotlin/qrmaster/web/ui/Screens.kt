@@ -409,6 +409,7 @@ fun ScreenContent(state: AppState) {
         Screen.UnitConvert -> UnitScreen(state)
         Screen.CurrencyConvert -> CurrencyScreen(state)
         Screen.PercentCalc -> PercentScreen(state)
+        Screen.GstCalc -> GstScreen(state)
         Screen.CompressPdf -> CompressPdfScreen(state)
         Screen.CompressImage -> CompressImageScreen(state)
         Screen.CompressKb -> CompressKbScreen(state)
@@ -547,7 +548,8 @@ fun homeTools(): List<ToolCardDef> = listOf(
     ToolCardDef("BMI Calculator", "Calculators & Converters", "Calculators", IconKind.Calc, Color(0xFF0284C7)) { it.navigate(Screen.BmiCalc) },
     ToolCardDef("Unit Converter", "Converters", "Calculators", IconKind.Swap, Color(0xFF65A30D)) { it.navigate(Screen.UnitConvert) },
     ToolCardDef("Currency Converter", "Converters", "Calculators", IconKind.Wallet, Color(0xFFCA8A04)) { it.navigate(Screen.CurrencyConvert) },
-    ToolCardDef("Percentage Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFFC026D3)) { it.navigate(Screen.PercentCalc) }
+    ToolCardDef("Percentage Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFFC026D3)) { it.navigate(Screen.PercentCalc) },
+    ToolCardDef("GST Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFF059669)) { it.navigate(Screen.GstCalc) }
 )
 
 val HeroQrPalette = listOf(
@@ -1384,7 +1386,8 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("BMI Calculator", "", "Converters", IconKind.Calc, Color(0xFF0284C7), desc = "Check your Body Mass Index") { it.navigate(Screen.BmiCalc) },
         ToolCardDef("Unit Converter", "", "Converters", IconKind.Swap, Color(0xFF65A30D), desc = "Convert between different units") { it.navigate(Screen.UnitConvert) },
         ToolCardDef("Currency Converter", "", "Converters", IconKind.Wallet, Color(0xFFCA8A04), desc = "Convert one currency to another") { it.navigate(Screen.CurrencyConvert) },
-        ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) }
+        ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) },
+        ToolCardDef("GST Calculator", "", "Converters", IconKind.Percent, Color(0xFF059669), desc = "Add or remove GST — CGST + SGST split in seconds") { it.navigate(Screen.GstCalc) }
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF2563EB), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },

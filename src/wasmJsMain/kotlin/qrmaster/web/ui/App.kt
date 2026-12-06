@@ -76,7 +76,7 @@ enum class Screen {
     Settings, Premium, Login, Placeholder,
     Barcode, QrScan, ImageTools, Scanner, RemoveBg, ResizeImage, CompressPdf, CompressImage, PdfEditor, PassportPhoto,
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
-    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc,
+    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc, GstCalc,
     Bonus, Invite, History, Notifications, Support, About,
     FileShare, ShareDownload, CustomPage, ZipExtract
 }
@@ -303,6 +303,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.UnitConvert -> "unit-converter"
     Screen.CurrencyConvert -> "currency-converter"
     Screen.PercentCalc -> "percent-calculator"
+    Screen.GstCalc -> "gst-calculator"
     Screen.Spin -> "spin-earn"
     Screen.Wallet -> "wallet"
     Screen.Coins -> "coins"
@@ -338,7 +339,7 @@ internal fun totalToolCount(): Int =
 private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "" -> "Kitnook — Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook — Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn — all your tools in one place."
     "all-tools" -> "All ${totalToolCount()} Tools — Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
-    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "18 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
+    "pdf-tools", "pdf-converter" -> "PDF Tools — Free Online PDF Converter & Editor | Kitnook" to "19 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs — files stay on your device."
     "image-tools" -> "Image Tools — Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
     "premium" -> "Kitnook Premium — Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
     "about" -> "About Kitnook — All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place — fast, free and easy for everyone."
@@ -395,6 +396,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "unit-converter" -> "Unit Converter — Free Online Tool | Kitnook" to "Convert between different units — length, weight, temperature and more, free."
     "currency-converter" -> "Currency Converter — Free Online Tool | Kitnook" to "Convert one currency to another with live exchange rates — free."
     "percent-calculator" -> "Percentage Calculator — Free Online Tool | Kitnook" to "Calculate percentages in one tap — free online percentage calculator."
+    "gst-calculator" -> "GST Calculator — Free Online Tool | Kitnook" to "Calculate GST, CGST and SGST instantly — add GST to a price or find the GST hidden inside it, free."
     "file-share" -> "File Share — Send Files up to 5 GB Free | Kitnook" to "Send any file up to 5 GB free (10 GB Premium) with a link + QR code. Files auto-delete in 7 days."
     "zip-extract" -> "ZIP Extractor — Free Online Tool | Kitnook" to "Open a ZIP and download the files inside — right in your browser, free."
     "spin-earn" -> "Spin & Earn — Kitnook" to "Spin the wheel and win daily rewards on Kitnook."
@@ -480,6 +482,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "unit-converter" -> state.navigate(Screen.UnitConvert)
         "currency-converter" -> state.navigate(Screen.CurrencyConvert)
         "percent-calculator" -> state.navigate(Screen.PercentCalc)
+        "gst-calculator" -> state.navigate(Screen.GstCalc)
         // Alias: the tool is titled "Percentage Calculator", so the
         // natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 1 Dec 2026, afternoon run.

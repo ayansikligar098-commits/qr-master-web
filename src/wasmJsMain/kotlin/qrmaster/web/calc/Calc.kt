@@ -560,6 +560,33 @@ object PercentLogic {
         if (oldV == 0.0) null else (newV - oldV) / abs(oldV) * 100.0
 }
 
+// ── GST Calculator ──────────────────────────────────────────────────────────
+// India GST: one rate, split equally into CGST + SGST (intra-state supply).
+// Two directions — add GST to a price that excludes it, or pull the GST out
+// of a price that already includes it. Pure arithmetic, no library.
+
+object GstLogic {
+    /** The five GST slabs a shop counter actually meets. */
+    val SLABS = listOf(0.0, 5.0, 12.0, 18.0, 28.0)
+
+    data class GstResult(
+        val base: Double, val gst: Double, val cgst: Double, val sgst: Double, val total: Double
+    )
+
+    /** Price WITHOUT GST → add GST on top. */
+    fun addGst(amount: Double, rate: Double): GstResult {
+        val gst = amount * rate / 100.0
+        return GstResult(base = amount, gst = gst, cgst = gst / 2, sgst = gst / 2, total = amount + gst)
+    }
+
+    /** Price WITH GST → split out the base price and the GST inside it. */
+    fun removeGst(total: Double, rate: Double): GstResult {
+        val base = total / (1.0 + rate / 100.0)
+        val gst = total - base
+        return GstResult(base = base, gst = gst, cgst = gst / 2, sgst = gst / 2, total = total)
+    }
+}
+
 // ── SHA-256 (pure Kotlin; needed for device hashes + referral codes) ───────
 
 object Sha256 {
