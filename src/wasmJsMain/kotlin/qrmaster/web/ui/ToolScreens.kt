@@ -1229,6 +1229,15 @@ fun GstScreen(state: AppState) {
                             Text("GST (${CalcFormat.number(rate!!)}%)  ₹${CalcFormat.money(result.gst)}", fontSize = 15.sp, color = NavyText)
                             Text("CGST  ₹${CalcFormat.money(result.cgst)}  +  SGST  ₹${CalcFormat.money(result.sgst)}", fontSize = 15.sp, color = NavyText)
                             Text("Total  ₹${CalcFormat.money(result.total)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
+                            Row {
+                                OutlinedButton(
+                                    onClick = {
+                                        copyTextToClipboard(resultLine!!)
+                                        state.toast("Copied to clipboard")
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Copy result", fontSize = 12.5.sp) }
+                            }
                         }
                     } else {
                         Text(
