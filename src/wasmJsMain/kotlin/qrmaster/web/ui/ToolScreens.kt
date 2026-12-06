@@ -1148,6 +1148,7 @@ fun PercentScreen(state: AppState) {
     }
 }
 
+@Composable
 fun GstScreen(state: AppState) {
     // ── Amount + slab + direction → full GST breakdown ──
     var amount by remember { mutableStateOf("") }
