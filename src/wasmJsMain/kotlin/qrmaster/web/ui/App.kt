@@ -1068,78 +1068,100 @@ fun MegaPanel(state: AppState, onClose: () -> Unit) {
 }
 
 /** Big navy footer (approved design) — brand + link columns, Kitnook
- *  only: no personal data anywhere. */
+ *  only: no personal data anywhere. Narrow screens (<600dp) stack the
+ *  four sections vertically — in one row they squeezed to ~85dp each and
+ *  words broke mid-word ("Kitn ook", "Categorie s", "Suppo rt"). */
 @Composable
 fun SiteFooter() {
     val state = LocalAppState.current ?: return
-    Column(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(NavyFooter)
             .padding(horizontal = 22.dp, vertical = 16.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-            Column(Modifier.weight(1.3f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LogoMark(30.dp)
-                    Spacer(Modifier.width(9.dp))
-                    Text("Kitnook", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                }
-                Spacer(Modifier.height(9.dp))
-                Text(
-                    "Kitnook is your all-in-one online toolbox — PDF, photo, QR, calculators and file sharing in one place, built to be fast and easy for everyone.",
-                    color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                ) {
-                    Text("${totalToolCount()} Tools · ${megaCategories(state).size} Categories", color = Color(0xFFC7D8FB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        val narrow = maxWidth < 600.dp
+        Column(Modifier.fillMaxWidth()) {
+            if (narrow) {
+                FooterBrand(state, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(16.dp))
+                FooterColumn("Quick Links", footerQuickLinks(state), Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                FooterColumn("Tool Categories", footerToolCategories(state), Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                FooterColumn("Support", footerSupportLinks(state), Modifier.fillMaxWidth())
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                    FooterBrand(state, Modifier.weight(1.3f))
+                    FooterColumn("Quick Links", footerQuickLinks(state), Modifier.weight(0.7f))
+                    FooterColumn("Tool Categories", footerToolCategories(state), Modifier.weight(0.8f))
+                    FooterColumn("Support", footerSupportLinks(state), Modifier.weight(0.7f))
                 }
             }
-            FooterColumn(
-                "Quick Links",
-                listOf(
-                    "Home" to { state.navigate(Screen.Dashboard) },
-                    "All Tools" to { state.toolsChip = "All Tools"; state.navigate(Screen.AllTools) },
-                    "Premium" to { state.navigate(Screen.Premium) },
-                    "Download App" to { downloadAppAction(state) },
-                    "About Us" to { state.navigate(Screen.About) }
-                ),
-                Modifier.weight(0.7f)
-            )
-            FooterColumn(
-                "Tool Categories",
-                listOf(
-                    "PDF Tools" to { state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools) },
-                    "Image Tools" to { state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools) },
-                    "QR & Barcode" to { state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools) },
-                    "Calculators" to { state.toolsChip = "Converters"; state.navigate(Screen.AllTools) },
-                    "File Tools" to { state.toolsChip = "More"; state.navigate(Screen.AllTools) }
-                ),
-                Modifier.weight(0.8f)
-            )
-            FooterColumn(
-                "Support",
-                listOf(
-                    "Help & Support" to { state.navigate(Screen.Support) },
-                    "My Tickets" to { state.navigate(Screen.Support) },
-                    "Spin & Earn" to { state.navigate(Screen.Spin) },
-                    "Wallet" to { state.navigate(Screen.Wallet) }
-                ),
-                Modifier.weight(0.7f)
-            )
-        }
-        Spacer(Modifier.height(13.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-        Spacer(Modifier.height(9.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+            Spacer(Modifier.height(13.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+            Spacer(Modifier.height(9.dp))
+            if (narrow) {
+                Column {
+                    Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
+                    Spacer(Modifier.height(3.dp))
+                    Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth()) {
+                    Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun FooterBrand(state: AppState, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LogoMark(30.dp)
+            Spacer(Modifier.width(9.dp))
+            Text("Kitnook", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(
+            "Kitnook is your all-in-one online toolbox — PDF, photo, QR, calculators and file sharing in one place, built to be fast and easy for everyone.",
+            color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(8.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            Text("${totalToolCount()} Tools · ${megaCategories(state).size} Categories", color = Color(0xFFC7D8FB), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+private fun footerQuickLinks(state: AppState): List<Pair<String, () -> Unit>> = listOf(
+    "Home" to { state.navigate(Screen.Dashboard) },
+    "All Tools" to { state.toolsChip = "All Tools"; state.navigate(Screen.AllTools) },
+    "Premium" to { state.navigate(Screen.Premium) },
+    "Download App" to { downloadAppAction(state) },
+    "About Us" to { state.navigate(Screen.About) }
+)
+
+private fun footerToolCategories(state: AppState): List<Pair<String, () -> Unit>> = listOf(
+    "PDF Tools" to { state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools) },
+    "Image Tools" to { state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools) },
+    "QR & Barcode" to { state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools) },
+    "Calculators" to { state.toolsChip = "Converters"; state.navigate(Screen.AllTools) },
+    "File Tools" to { state.toolsChip = "More"; state.navigate(Screen.AllTools) }
+)
+
+private fun footerSupportLinks(state: AppState): List<Pair<String, () -> Unit>> = listOf(
+    "Help & Support" to { state.navigate(Screen.Support) },
+    "My Tickets" to { state.navigate(Screen.Support) },
+    "Spin & Earn" to { state.navigate(Screen.Spin) },
+    "Wallet" to { state.navigate(Screen.Wallet) }
+)
 
 @Composable
 private fun FooterColumn(title: String, links: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
