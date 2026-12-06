@@ -1091,6 +1091,15 @@ fun PercentScreen(state: AppState) {
                     }
                     if (heroResult != null) {
                         Text(heroResult, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
+                        Row {
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard(heroResult)
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Copy result", fontSize = 12.5.sp) }
+                        }
                     } else {
                         Text(
                             if (amount.isBlank() && percent.isBlank()) "Type an amount and a percent — for example, 12% of 5000."
