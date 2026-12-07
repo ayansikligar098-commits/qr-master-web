@@ -591,6 +591,15 @@ fun AgeCalcScreen(state: AppState) {
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Share Result", fontSize = 12.5.sp) }
                         }
+                        Row {
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard(AgeLogic.shareText(usedDob!!, usedTgt!!, det))
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Copy result", fontSize = 12.5.sp) }
+                        }
                     }
                 }
             }
