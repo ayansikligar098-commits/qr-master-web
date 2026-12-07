@@ -69,6 +69,7 @@ import qrmaster.web.calc.AgeLogic
 import qrmaster.web.calc.BmiLogic
 import qrmaster.web.calc.CalcFormat
 import qrmaster.web.calc.CurrencyLogic
+import qrmaster.web.calc.EmiLogic
 import qrmaster.web.calc.GstLogic
 import qrmaster.web.calc.PercentLogic
 import qrmaster.web.calc.UnitLogic
@@ -788,6 +789,15 @@ fun BmiScreen(state: AppState) {
                         Text(BmiLogic.display(bmi), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary)
                         Text(cat.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
                         Text(BmiLogic.note(cat), fontSize = 12.5.sp, color = MutedText)
+                        Row {
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard("BMI ${BmiLogic.display(bmi)} — ${cat.label}")
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Copy result", fontSize = 12.5.sp) }
+                        }
                     }
                 }
             }
@@ -1251,6 +1261,107 @@ fun GstScreen(state: AppState) {
                     } else {
                         Text(
                             error ?: "Type an amount — for example, ₹1,000 at 18% GST.",
+                            fontSize = 13.sp, color = MutedText
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── EMI Calculator ──────────────────────────────────────────────────────────
+
+@Composable
+fun EmiScreen(state: AppState) {
+    // ── Loan amount + annual rate + tenure → monthly EMI, interest, total ──
+    var principal by remember { mutableStateOf("") }
+    var rateText by remember { mutableStateOf("9") }
+    var yearsText by remember { mutableStateOf("5") }
+    val p = principal.toDoubleOrNull()
+    val rate = rateText.toDoubleOrNull()
+    val years = yearsText.toDoubleOrNull()
+    val result: EmiLogic.EmiResult? = when {
+        p == null || rate == null || years == null -> null
+        else -> EmiLogic.calculate(p, rate, years)
+    }
+    val error: String? = when {
+        principal.isBlank() -> null
+        p == null -> "Please enter a valid loan amount."
+        p <= 0 -> "Loan amount must be more than zero."
+        rate == null -> "Please enter a valid interest rate."
+        rate < 0 || rate > 100 -> "Interest rate must be between 0% and 100%."
+        years == null -> "Please enter a valid tenure."
+        years <= 0 || years > 40 -> "Tenure must be between 0 and 40 years."
+        else -> null
+    }
+    val resultLine: String? = result?.let {
+        "EMI ₹${CalcFormat.money(it.emi)}/month — loan ₹${CalcFormat.money(p!!)} @ ${CalcFormat.number(rate!!)}% for ${CalcFormat.number(years!!)} years (${it.months} months). Total ₹${CalcFormat.money(it.totalPayment)}, interest ₹${CalcFormat.money(it.totalInterest)}"
+    }
+
+    // Record settled results in History (debounced — typing through
+    // partial numbers must not spam the log).
+    LaunchedEffect(resultLine) {
+        if (resultLine != null) {
+            delay(1200)
+            recordHistory("EMI Calculator", "EMI calculated", resultLine)
+        }
+    }
+
+    ToolPage(IconKind.Calc, "EMI Calculator", "Work out your loan EMI — monthly payment, total interest and total amount.") {
+        item {
+            WhiteCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("Tenure (years)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(5.0, 10.0, 15.0, 20.0, 30.0).forEach { t ->
+                            FilterChip(
+                                selected = years == t,
+                                onClick = { yearsText = t.toInt().toString() },
+                                label = { Text("${t.toInt()} yrs", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = principal, onValueChange = { principal = it },
+                        label = { Text("Loan amount ₹") },
+                        singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = rateText, onValueChange = { rateText = it },
+                            label = { Text("Interest rate (% per year)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = yearsText, onValueChange = { yearsText = it },
+                            label = { Text("Tenure (years)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (result != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Monthly EMI  ₹${CalcFormat.money(result.emi)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                            Text("Principal  ₹${CalcFormat.money(p!!)}", fontSize = 15.sp, color = NavyText)
+                            Text("Total interest  ₹${CalcFormat.money(result.totalInterest)}", fontSize = 15.sp, color = NavyText)
+                            Text("Total payment  ₹${CalcFormat.money(result.totalPayment)}  (${result.months} months)", fontSize = 15.sp, color = NavyText)
+                            Row {
+                                OutlinedButton(
+                                    onClick = {
+                                        copyTextToClipboard(resultLine!!)
+                                        state.toast("Copied to clipboard")
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Copy result", fontSize = 12.5.sp) }
+                            }
+                        }
+                    } else {
+                        Text(
+                            error ?: "Type a loan amount — for example, ₹500,000 at 9% for 5 years.",
                             fontSize = 13.sp, color = MutedText
                         )
                     }

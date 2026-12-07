@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 // Pure calculator/converter logic — a faithful port of the Android app's
 // src/calc/CalcLogic.kt (same formulas, same defaults, same reference
@@ -584,6 +585,32 @@ object GstLogic {
         val base = total / (1.0 + rate / 100.0)
         val gst = total - base
         return GstResult(base = base, gst = gst, cgst = gst / 2, sgst = gst / 2, total = total)
+    }
+}
+
+// ── EMI Calculator ──────────────────────────────────────────────────────────
+// Equated Monthly Instalment on a reducing-balance loan: monthly rate
+// r = annualRate/12/100, n = years*12 months.
+// EMI = P*r*(1+r)^n / ((1+r)^n - 1); zero rate → P/n. Pure arithmetic.
+
+object EmiLogic {
+    data class EmiResult(
+        val emi: Double, val totalInterest: Double, val totalPayment: Double, val months: Int
+    )
+
+    /** Standard reducing-balance EMI. Null for invalid input. */
+    fun calculate(principal: Double, annualRatePct: Double, years: Double): EmiResult? {
+        val months = (years * 12.0).roundToInt()
+        if (principal <= 0 || annualRatePct < 0 || annualRatePct > 100 ||
+            years <= 0 || years > 40 || months <= 0
+        ) return null
+        val r = annualRatePct / 100.0 / 12.0
+        val emi = if (r == 0.0) principal / months else {
+            val f = (1.0 + r).pow(months.toDouble())
+            principal * r * f / (f - 1.0)
+        }
+        val total = emi * months
+        return EmiResult(emi = emi, totalInterest = total - principal, totalPayment = total, months = months)
     }
 }
 

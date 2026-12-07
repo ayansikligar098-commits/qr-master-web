@@ -76,7 +76,7 @@ enum class Screen {
     Settings, Premium, Login, Placeholder,
     Barcode, QrScan, ImageTools, Scanner, RemoveBg, ResizeImage, CompressPdf, CompressImage, PdfEditor, PassportPhoto,
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
-    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc, GstCalc,
+    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc, GstCalc, EmiCalc,
     Bonus, Invite, History, Notifications, Support, About,
     FileShare, ShareDownload, CustomPage, ZipExtract
 }
@@ -304,6 +304,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.CurrencyConvert -> "currency-converter"
     Screen.PercentCalc -> "percent-calculator"
     Screen.GstCalc -> "gst-calculator"
+    Screen.EmiCalc -> "emi-calculator"
     Screen.Spin -> "spin-earn"
     Screen.Wallet -> "wallet"
     Screen.Coins -> "coins"
@@ -397,6 +398,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "currency-converter" -> "Currency Converter — Free Online Tool | Kitnook" to "Convert one currency to another with live exchange rates — free."
     "percent-calculator" -> "Percentage Calculator — Free Online Tool | Kitnook" to "Calculate percentages in one tap — free online percentage calculator."
     "gst-calculator" -> "GST Calculator — Free Online Tool | Kitnook" to "Calculate GST, CGST and SGST instantly — add GST to a price or find the GST hidden inside it, free."
+    "emi-calculator" -> "EMI Calculator — Free Online Tool | Kitnook" to "Work out your loan EMI instantly — monthly payment, total interest and total amount, free."
     "file-share" -> "File Share — Send Files up to 5 GB Free | Kitnook" to "Send any file up to 5 GB free (10 GB Premium) with a link + QR code. Files auto-delete in 7 days."
     "zip-extract" -> "ZIP Extractor — Free Online Tool | Kitnook" to "Open a ZIP and download the files inside — right in your browser, free."
     "spin-earn" -> "Spin & Earn — Kitnook" to "Spin the wheel and win daily rewards on Kitnook."
@@ -483,6 +485,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "currency-converter" -> state.navigate(Screen.CurrencyConvert)
         "percent-calculator" -> state.navigate(Screen.PercentCalc)
         "gst-calculator" -> state.navigate(Screen.GstCalc)
+        "emi-calculator" -> state.navigate(Screen.EmiCalc)
         // Alias: the tool is titled "Percentage Calculator", so the
         // natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 1 Dec 2026, afternoon run.
