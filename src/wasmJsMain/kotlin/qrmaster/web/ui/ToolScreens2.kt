@@ -953,7 +953,7 @@ fun NotificationsScreen(state: AppState) {
 
 @Composable
 fun AboutScreen(state: AppState) {
-    ToolPage(IconKind.Info, "About Us", "Kitnook — Everything You Need, One Nook.") {
+    ToolPage(IconKind.Info, "About Us", "Kitnook: Everything You Need, One Nook.") {
         item {
             WhiteCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
