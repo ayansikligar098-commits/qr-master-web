@@ -550,7 +550,7 @@ fun homeTools(): List<ToolCardDef> = listOf(
     ToolCardDef("Unit Converter", "Converters", "Calculators", IconKind.Swap, Color(0xFF65A30D)) { it.navigate(Screen.UnitConvert) },
     ToolCardDef("Currency Converter", "Converters", "Calculators", IconKind.Wallet, Color(0xFFCA8A04)) { it.navigate(Screen.CurrencyConvert) },
     ToolCardDef("Percentage Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFFC026D3)) { it.navigate(Screen.PercentCalc) },
-    ToolCardDef("GST Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFF059669)) { it.navigate(Screen.GstCalc) }
+    ToolCardDef("GST Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFF059669)) { it.navigate(Screen.GstCalc) },
     ToolCardDef("EMI Calculator", "Calculator", "Calculators", IconKind.Calc, Color(0xFF0D9488)) { it.navigate(Screen.EmiCalc) }
 )
 
@@ -1389,7 +1389,7 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Unit Converter", "", "Converters", IconKind.Swap, Color(0xFF65A30D), desc = "Convert between different units") { it.navigate(Screen.UnitConvert) },
         ToolCardDef("Currency Converter", "", "Converters", IconKind.Wallet, Color(0xFFCA8A04), desc = "Convert one currency to another") { it.navigate(Screen.CurrencyConvert) },
         ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) },
-        ToolCardDef("GST Calculator", "", "Converters", IconKind.Percent, Color(0xFF059669), desc = "Add or remove GST — CGST + SGST split in seconds") { it.navigate(Screen.GstCalc) }
+        ToolCardDef("GST Calculator", "", "Converters", IconKind.Percent, Color(0xFF059669), desc = "Add or remove GST — CGST + SGST split in seconds") { it.navigate(Screen.GstCalc) },
         ToolCardDef("EMI Calculator", "", "Converters", IconKind.Calc, Color(0xFF0D9488), desc = "Work out your loan EMI — monthly payment, interest and total") { it.navigate(Screen.EmiCalc) }
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
