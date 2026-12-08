@@ -411,6 +411,7 @@ fun ScreenContent(state: AppState) {
         Screen.PercentCalc -> PercentScreen(state)
         Screen.GstCalc -> GstScreen(state)
         Screen.EmiCalc -> EmiScreen(state)
+        Screen.SiCalc -> SiScreen(state)
         Screen.CompressPdf -> CompressPdfScreen(state)
         Screen.CompressImage -> CompressImageScreen(state)
         Screen.CompressKb -> CompressKbScreen(state)
@@ -551,7 +552,8 @@ fun homeTools(): List<ToolCardDef> = listOf(
     ToolCardDef("Currency Converter", "Converters", "Calculators", IconKind.Wallet, Color(0xFFCA8A04)) { it.navigate(Screen.CurrencyConvert) },
     ToolCardDef("Percentage Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFFC026D3)) { it.navigate(Screen.PercentCalc) },
     ToolCardDef("GST Calculator", "Calculator", "Calculators", IconKind.Percent, Color(0xFF059669)) { it.navigate(Screen.GstCalc) },
-    ToolCardDef("EMI Calculator", "Calculator", "Calculators", IconKind.Calc, Color(0xFF0D9488)) { it.navigate(Screen.EmiCalc) }
+    ToolCardDef("EMI Calculator", "Calculator", "Calculators", IconKind.Calc, Color(0xFF0D9488)) { it.navigate(Screen.EmiCalc) },
+    ToolCardDef("Simple Interest Calculator", "Calculator", "Calculators", IconKind.Calc, Color(0xFF0D9488)) { it.navigate(Screen.SiCalc) }
 )
 
 val HeroQrPalette = listOf(
@@ -1390,7 +1392,8 @@ fun converterCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Currency Converter", "", "Converters", IconKind.Wallet, Color(0xFFCA8A04), desc = "Convert one currency to another") { it.navigate(Screen.CurrencyConvert) },
         ToolCardDef("Percentage Calculator", "", "Converters", IconKind.Percent, Color(0xFFC026D3), desc = "Calculate percentages in one tap") { it.navigate(Screen.PercentCalc) },
         ToolCardDef("GST Calculator", "", "Converters", IconKind.Percent, Color(0xFF059669), desc = "Add or remove GST — CGST + SGST split in seconds") { it.navigate(Screen.GstCalc) },
-        ToolCardDef("EMI Calculator", "", "Converters", IconKind.Calc, Color(0xFF0D9488), desc = "Work out your loan EMI — monthly payment, interest and total") { it.navigate(Screen.EmiCalc) }
+        ToolCardDef("EMI Calculator", "", "Converters", IconKind.Calc, Color(0xFF0D9488), desc = "Work out your loan EMI — monthly payment, interest and total") { it.navigate(Screen.EmiCalc) },
+        ToolCardDef("Simple Interest Calculator", "", "Converters", IconKind.Calc, Color(0xFF0D9488), desc = "Work out udhaar interest — monthly interest, total interest and total to repay") { it.navigate(Screen.SiCalc) }
     )
 fun fileCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("File Share", "", "More", IconKind.Upload, Color(0xFF2563EB), desc = "Send any file up to 5 GB free (10 GB Premium) with a link + QR") { it.navigate(Screen.FileShare) },

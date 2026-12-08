@@ -614,6 +614,37 @@ object EmiLogic {
     }
 }
 
+// ── Simple Interest Calculator ────────────────────────────────────────────
+// Udhaar/byaj maths the way a shop counter quotes it: a monthly rate on
+// the principal, interest = P * r * t / 100. Rate may be quoted per month
+// (the usual udhaar way) or per year; time in months or years. The
+// per-year rate is converted to a monthly rate (rate/12) and years to
+// months, so "2% per month for 12 months" and "24% per year for 1 year"
+// give identical results. Pure arithmetic.
+
+object SiLogic {
+    data class SiResult(
+        val interest: Double, val total: Double, val monthlyInterest: Double, val months: Int
+    )
+
+    /** Simple interest on a loan. Null for invalid input. */
+    fun calculate(
+        principal: Double, ratePct: Double, ratePerMonth: Boolean,
+        timeValue: Double, timeInMonths: Boolean
+    ): SiResult? {
+        if (principal <= 0 || ratePct < 0 || ratePct > 100 || timeValue <= 0) return null
+        val monthlyRate = if (ratePerMonth) ratePct else ratePct / 12.0
+        val months = if (timeInMonths) timeValue.roundToInt() else (timeValue * 12.0).roundToInt()
+        if (months <= 0 || months > 600) return null
+        val monthlyInterest = principal * monthlyRate / 100.0
+        val interest = monthlyInterest * months
+        return SiResult(
+            interest = interest, total = principal + interest,
+            monthlyInterest = monthlyInterest, months = months
+        )
+    }
+}
+
 // ── SHA-256 (pure Kotlin; needed for device hashes + referral codes) ───────
 
 object Sha256 {

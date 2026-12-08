@@ -72,6 +72,7 @@ import qrmaster.web.calc.CurrencyLogic
 import qrmaster.web.calc.EmiLogic
 import qrmaster.web.calc.GstLogic
 import qrmaster.web.calc.PercentLogic
+import qrmaster.web.calc.SiLogic
 import qrmaster.web.calc.UnitLogic
 import qrmaster.web.calc.Ymd
 import qrmaster.web.data.httpRequest
@@ -93,6 +94,7 @@ fun ToolPage(
         verticalArrangement = Arrangement.spacedBy(15.dp),
         content = {
             item { Spacer(Modifier.height(2.dp)) }
+
             item { PageHeader(icon, title, subtitle) }
             content()
             item { SiteFooter() }
@@ -1371,6 +1373,124 @@ fun EmiScreen(state: AppState) {
                     } else {
                         Text(
                             error ?: "Type a loan amount — for example, ₹500,000 at 9% for 5 years.",
+                            fontSize = 13.sp, color = MutedText
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Simple Interest Calculator ────────────────────────────────────────────
+
+@Composable
+fun SiScreen(state: AppState) {
+    // ── Udhaar/byaj: principal + rate (per month, the way a shop quotes it,
+    // or per year) + time (months or years) → interest, total, monthly share ──
+    var principal by remember { mutableStateOf("") }
+    var rateText by remember { mutableStateOf("2") }
+    var timeText by remember { mutableStateOf("12") }
+    var ratePerMonth by remember { mutableStateOf(true) }
+    var timeInMonths by remember { mutableStateOf(true) }
+    val p = principal.toDoubleOrNull()
+    val rate = rateText.toDoubleOrNull()
+    val time = timeText.toDoubleOrNull()
+    val result: SiLogic.SiResult? = when {
+        p == null || rate == null || time == null -> null
+        else -> SiLogic.calculate(p, rate, ratePerMonth, time, timeInMonths)
+    }
+    val error: String? = when {
+        principal.isBlank() -> null
+        p == null -> "Please enter a valid amount."
+        p <= 0 -> "Amount must be more than zero."
+        rate == null -> "Please enter a valid interest rate."
+        rate < 0 || rate > 100 -> "Interest rate must be between 0% and 100%."
+        time == null -> "Please enter a valid time period."
+        time <= 0 -> "Time period must be more than zero."
+        else -> null
+    }
+    val resultLine: String? = result?.let {
+        "Simple Interest — principal ₹${CalcFormat.money(p!!)} @ ${CalcFormat.number(rate!!)}% per ${if (ratePerMonth) "month" else "year"} for ${it.months} months. Monthly interest ₹${CalcFormat.money(it.monthlyInterest)}. Total interest ₹${CalcFormat.money(it.interest)}, total repayable ₹${CalcFormat.money(it.total)}"
+    }
+
+    // Record settled results in History (debounced — typing through
+    // partial numbers must not spam the log).
+    LaunchedEffect(resultLine) {
+        if (resultLine != null) {
+            delay(1200)
+            recordHistory("Simple Interest Calculator", "Interest calculated", resultLine)
+        }
+    }
+
+    ToolPage(IconKind.Calc, "Simple Interest Calculator", "Work out udhaar interest — monthly interest, total interest and total amount to repay.") {
+        item {
+            WhiteCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("Interest rate", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(true to "per month", false to "per year").forEach { (perMonth, label) ->
+                            FilterChip(
+                                selected = ratePerMonth == perMonth,
+                                onClick = { ratePerMonth = perMonth },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    Text("Time period", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(true to "months", false to "years").forEach { (inMonths, label) ->
+                            FilterChip(
+                                selected = timeInMonths == inMonths,
+                                onClick = { timeInMonths = inMonths },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = principal, onValueChange = { principal = it },
+                        label = { Text("Amount ₹") },
+                        singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = rateText, onValueChange = { rateText = it },
+                            label = { Text("Interest rate (%)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = timeText, onValueChange = { timeText = it },
+                            label = { Text(if (timeInMonths) "Time (months)" else "Time (years)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (result != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Monthly interest  ₹${CalcFormat.money(result.monthlyInterest)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                            Text("Principal  ₹${CalcFormat.money(p!!)}", fontSize = 15.sp, color = NavyText)
+                            Text("Total interest  ₹${CalcFormat.money(result.interest)}", fontSize = 15.sp, color = NavyText)
+                            Text("Total to repay  ₹${CalcFormat.money(result.total)}  (${result.months} months)", fontSize = 15.sp, color = NavyText)
+                            Row {
+                                OutlinedButton(
+                                    onClick = {
+                                        copyTextToClipboard(resultLine!!)
+                                        state.toast("Copied to clipboard")
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Copy result", fontSize = 12.5.sp) }
+                            }
+                        }
+                    } else {
+                        Text(
+                            error ?: "Type an amount — for example, ₹50,000 at 2% per month for 12 months.",
                             fontSize = 13.sp, color = MutedText
                         )
                     }

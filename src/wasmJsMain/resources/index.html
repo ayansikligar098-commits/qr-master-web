@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261207c" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261208a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -271,8 +271,8 @@
         document.head.appendChild(s);
     }
     window.__qmLoadPdfLibs = function () {
-        qmLoadScript('pdflib', 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
-        qmLoadScript('pdfjs', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+        qmLoadScript('pdflib', '/libs/pdf-lib.min.js');
+        qmLoadScript('pdfjs', '/libs/pdf.min.js');
     };
     window.__qmLibStatus = function () {
         var a = window.__qmLibState['pdflib'] || 'idle';
@@ -280,7 +280,7 @@
         if (a.indexOf('error') === 0) return a;
         if (b.indexOf('error') === 0) return b;
         if (a === 'ready' && b === 'ready') {
-            try { pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; } catch (e) {}
+            try { pdfjsLib.GlobalWorkerOptions.workerSrc = '/libs/pdf.worker.min.js'; } catch (e) {}
             return 'ready';
         }
         return 'loading';
@@ -5191,7 +5191,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261207c"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261208a"></script>
 </head>
 <body>
 <div id="qm-app"></div>

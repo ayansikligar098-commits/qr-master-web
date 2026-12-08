@@ -15,3 +15,15 @@ pkiverify.min.js — PKI.js 4.0.1 + asn1.js 4.1.0 (bundled together)
   Both are BSD-3-Clause licensed. Full license texts:
   LICENSE-pkijs.txt and LICENSE-asn1js.txt in this folder.
   Used by: the Verify PDF Signature tool (index.html __qmSigOp).
+
+pdf-lib.min.js — pdf-lib 1.17.1
+  Creates and edits PDF files entirely in the browser.
+  Source: https://github.com/Hopding/pdf-lib
+  MIT licensed. Full license text: LICENSE-pdflib.txt in this folder.
+  Used by: every PDF tool that writes a PDF (index.html __qmLoadPdfLibs).
+
+pdf.min.js + pdf.worker.min.js — pdfjs-dist 3.11.174
+  Reads and renders PDF files entirely in the browser.
+  Source: https://github.com/mozilla/pdf.js
+  Apache License 2.0. Full license text: LICENSE-pdfjs.txt in this folder.
+  Used by: every PDF tool that reads a PDF (index.html __qmLoadPdfLibs).
