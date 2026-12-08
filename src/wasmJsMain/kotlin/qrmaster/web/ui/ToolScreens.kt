@@ -798,7 +798,7 @@ fun BmiScreen(state: AppState) {
                     if (bmi != null) {
                         val cat = BmiLogic.category(bmi)
                         Text(BmiLogic.display(bmi), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary)
-                        Text(cat.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                        Text(cat.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
                         Text(BmiLogic.note(cat), fontSize = 12.5.sp, color = MutedText)
                         Row {
                             OutlinedButton(
