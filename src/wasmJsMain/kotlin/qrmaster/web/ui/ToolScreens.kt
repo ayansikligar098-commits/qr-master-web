@@ -1032,12 +1032,22 @@ fun CurrencyScreen(state: AppState) {
                                     { toCode = currencies[it].code }, Modifier.weight(1f))
                             }
                             if (converted != null && amt != null) {
+                                val resultText = "${CalcFormat.number(amt)} $fromCode = ${CalcFormat.money(converted)} $toCode"
                                 Text(
-                                    "${CalcFormat.number(amt)} $fromCode = ${CalcFormat.money(converted)} $toCode",
+                                    resultText,
                                     fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary
                                 )
                                 if (rate != null) {
                                     Text("1 $fromCode = ${CalcFormat.rate(rate)} $toCode", fontSize = 12.5.sp, color = MutedText)
+                                }
+                                Row {
+                                    OutlinedButton(
+                                        onClick = {
+                                            copyTextToClipboard(resultText)
+                                            state.toast("Copied to clipboard")
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) { Text("Copy result", fontSize = 12.5.sp) }
                                 }
                             }
                             Text(
