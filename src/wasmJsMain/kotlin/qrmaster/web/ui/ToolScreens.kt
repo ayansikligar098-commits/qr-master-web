@@ -871,10 +871,20 @@ fun UnitScreen(state: AppState) {
                         LabeledDropdown("To", cat.units.map { "${it.name} (${it.symbol})" }, toIndex, { toIndex = it }, Modifier.weight(1f))
                     }
                     if (converted != null && inputVal != null) {
+                        val resultText = "${CalcFormat.number(inputVal)} ${from.symbol} = ${CalcFormat.number(converted)} ${to.symbol}"
                         Text(
-                            "${CalcFormat.number(inputVal)} ${from.symbol} = ${CalcFormat.number(converted)} ${to.symbol}",
+                            resultText,
                             fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary
                         )
+                        Row {
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard(resultText)
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Copy result", fontSize = 12.5.sp) }
+                        }
                     } else {
                         Text("Enter a valid number to convert.", fontSize = 13.sp, color = MutedText)
                     }
