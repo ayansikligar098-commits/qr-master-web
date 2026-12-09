@@ -73,6 +73,7 @@ import qrmaster.web.calc.EmiLogic
 import qrmaster.web.calc.GstLogic
 import qrmaster.web.calc.PercentLogic
 import qrmaster.web.calc.SiLogic
+import qrmaster.web.calc.SipLogic
 import qrmaster.web.calc.UnitLogic
 import qrmaster.web.calc.Ymd
 import qrmaster.web.data.httpRequest
@@ -382,6 +383,108 @@ fun BarcodeScreen(state: AppState) {
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
                             ) { Text("Download PNG", fontWeight = FontWeight.SemiBold) }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── SIP Calculator ────────────────────────────────────────────────────────
+
+@Composable
+fun SipScreen(state: AppState) {
+    // ── Monthly SIP: monthly investment + expected annual return + years
+    // → maturity value, total invested, estimated gains ──
+    var monthlyText by remember { mutableStateOf("") }
+    var returnText by remember { mutableStateOf("12") }
+    var yearsText by remember { mutableStateOf("10") }
+    val monthly = monthlyText.toDoubleOrNull()
+    val rate = returnText.toDoubleOrNull()
+    val years = yearsText.toDoubleOrNull()
+    val result: SipLogic.SipResult? = when {
+        monthly == null || rate == null || years == null -> null
+        else -> SipLogic.calculate(monthly, rate, years)
+    }
+    val error: String? = when {
+        monthlyText.isBlank() -> null
+        monthly == null -> "Please enter a valid monthly amount."
+        monthly <= 0 -> "Monthly amount must be more than zero."
+        rate == null -> "Please enter a valid expected return."
+        rate < 0 || rate > 30 -> "Expected return must be between 0% and 30%."
+        years == null -> "Please enter a valid duration."
+        years <= 0 || years > 40 -> "Duration must be between 1 and 40 years."
+        else -> null
+    }
+    val resultLine: String? = result?.let {
+        "SIP Calculator — ₹${CalcFormat.money(monthly!!)} per month @ ${CalcFormat.number(rate!!)}% p.a. for ${CalcFormat.number(years!!)} years (${it.months} months). Maturity value ₹${CalcFormat.money(it.futureValue)}. Total invested ₹${CalcFormat.money(it.invested)}, estimated gains ₹${CalcFormat.money(it.gains)}"
+    }
+
+    // Record settled results in History (debounced — typing through
+    // partial numbers must not spam the log).
+    LaunchedEffect(resultLine) {
+        if (resultLine != null) {
+            delay(1200)
+            recordHistory("SIP Calculator", "SIP maturity calculated", resultLine)
+        }
+    }
+
+    ToolPage(IconKind.Calc, "SIP Calculator", "Plan your monthly SIP — maturity value, total invested and estimated gains.") {
+        item {
+            WhiteCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    OutlinedTextField(
+                        value = monthlyText, onValueChange = { monthlyText = it },
+                        label = { Text("Monthly investment ₹") },
+                        singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Expected return", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(8.0, 10.0, 12.0, 15.0).forEach { r ->
+                            FilterChip(
+                                selected = rate == r,
+                                onClick = { returnText = r.toInt().toString() },
+                                label = { Text("${r.toInt()}%", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = returnText, onValueChange = { returnText = it },
+                            label = { Text("Expected return (% p.a.)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = yearsText, onValueChange = { yearsText = it },
+                            label = { Text("Duration (years)") },
+                            singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (result != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Maturity value  ₹${CalcFormat.money(result.futureValue)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                            Text("Total invested  ₹${CalcFormat.money(result.invested)}", fontSize = 15.sp, color = NavyText)
+                            Text("Estimated gains  ₹${CalcFormat.money(result.gains)}  (${result.months} months)", fontSize = 15.sp, color = NavyText)
+                            Text("Returns are not guaranteed — this is an estimate at ${CalcFormat.number(rate!!)}% p.a.", fontSize = 12.sp, color = MutedText)
+                            Row {
+                                OutlinedButton(
+                                    onClick = {
+                                        copyTextToClipboard(resultLine!!)
+                                        state.toast("Copied to clipboard")
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Copy result", fontSize = 12.5.sp) }
+                            }
+                        }
+                    } else {
+                        Text(
+                            error ?: "Type a monthly amount — for example, ₹5,000 a month at 12% for 10 years.",
+                            fontSize = 13.sp, color = MutedText
+                        )
                     }
                 }
             }

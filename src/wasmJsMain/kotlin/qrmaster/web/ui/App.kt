@@ -76,7 +76,7 @@ enum class Screen {
     Settings, Premium, Login, Placeholder,
     Barcode, QrScan, ImageTools, Scanner, RemoveBg, ResizeImage, CompressPdf, CompressImage, PdfEditor, PassportPhoto,
     CompressKb, SignatureMaker, CropRotate, JoinPhotos, PhotoEditor, PhotoWatermark,
-    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc, GstCalc, EmiCalc, SiCalc,
+    AgeCalc, BmiCalc, UnitConvert, CurrencyConvert, PercentCalc, GstCalc, EmiCalc, SiCalc, SipCalc,
     Bonus, Invite, History, Notifications, Support, About,
     FileShare, ShareDownload, CustomPage, ZipExtract
 }
@@ -306,6 +306,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.GstCalc -> "gst-calculator"
     Screen.EmiCalc -> "emi-calculator"
     Screen.SiCalc -> "simple-interest-calculator"
+    Screen.SipCalc -> "sip-calculator"
     Screen.Spin -> "spin-earn"
     Screen.Wallet -> "wallet"
     Screen.Coins -> "coins"
@@ -401,6 +402,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "gst-calculator" -> "GST Calculator | Free Online Tool | Kitnook" to "Calculate GST, CGST and SGST instantly: add GST to a price or find the GST hidden inside it, free."
     "emi-calculator" -> "EMI Calculator | Free Online Tool | Kitnook" to "Work out your loan EMI instantly: monthly payment, total interest and total amount, free."
     "simple-interest-calculator" -> "Simple Interest Calculator | Free Online Tool | Kitnook" to "Work out simple interest instantly: monthly interest, total interest and total amount to repay, free."
+    "sip-calculator" -> "SIP Calculator | Free Online Tool | Kitnook" to "Plan your monthly SIP instantly: maturity value, total invested and estimated gains, free."
     "file-share" -> "File Share | Send Files up to 5 GB Free | Kitnook" to "Send any file up to 5 GB free (10 GB Premium) with a link + QR code. Files auto-delete in 7 days."
     "zip-extract" -> "ZIP Extractor | Free Online Tool | Kitnook" to "Open a ZIP and download the files inside: right in your browser, free."
     "spin-earn" -> "Spin & Earn | Kitnook" to "Spin the wheel and win daily rewards on Kitnook."
@@ -489,6 +491,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "gst-calculator" -> state.navigate(Screen.GstCalc)
         "emi-calculator" -> state.navigate(Screen.EmiCalc)
         "simple-interest-calculator" -> state.navigate(Screen.SiCalc)
+        "sip-calculator" -> state.navigate(Screen.SipCalc)
         // Alias: the tool is titled "Percentage Calculator", so the
         // natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 1 Dec 2026, afternoon run.

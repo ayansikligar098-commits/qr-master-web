@@ -645,6 +645,36 @@ object SiLogic {
     }
 }
 
+// ── SIP Calculator ────────────────────────────────────────────────────────
+// Monthly SIP: each instalment compounds monthly at the expected annual
+// return. Future value = P * (((1+i)^n - 1) / i) * (1+i), i = annual
+// return / 12, n = years * 12 (instalment at the start of each month).
+// Pure arithmetic; same formula mutual-fund SIP calculators quote.
+
+object SipLogic {
+    data class SipResult(
+        val futureValue: Double, val invested: Double, val gains: Double, val months: Int
+    )
+
+    /** SIP maturity value. Null for invalid input. */
+    fun calculate(monthly: Double, annualReturnPct: Double, years: Double): SipResult? {
+        val months = (years * 12.0).roundToInt()
+        if (monthly <= 0 || annualReturnPct < 0 || annualReturnPct > 30 ||
+            years <= 0 || years > 40 || months <= 0 || months > 480
+        ) return null
+        val i = annualReturnPct / 100.0 / 12.0
+        val futureValue = if (i == 0.0) monthly * months else {
+            val f = (1.0 + i).pow(months.toDouble())
+            monthly * ((f - 1.0) / i) * (1.0 + i)
+        }
+        val invested = monthly * months
+        return SipResult(
+            futureValue = futureValue, invested = invested,
+            gains = futureValue - invested, months = months
+        )
+    }
+}
+
 // ── SHA-256 (pure Kotlin; needed for device hashes + referral codes) ───────
 
 object Sha256 {
