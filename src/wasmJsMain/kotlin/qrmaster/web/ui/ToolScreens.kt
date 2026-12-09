@@ -1298,6 +1298,15 @@ fun PercentScreen(state: AppState) {
                     }
                     if (extraResult != null) {
                         Text(extraResult, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
+                        Row {
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard(extraResult)
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Copy result", fontSize = 12.5.sp) }
+                        }
                     } else {
                         Text(
                             when (mode) {
