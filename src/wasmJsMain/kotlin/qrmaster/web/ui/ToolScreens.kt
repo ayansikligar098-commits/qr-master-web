@@ -438,6 +438,19 @@ fun SipScreen(state: AppState) {
                         label = { Text("Monthly investment ₹") },
                         singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(1000 to "₹1,000", 5000 to "₹5,000", 10000 to "₹10,000", 25000 to "₹25,000").forEach { (amt, label) ->
+                            FilterChip(
+                                selected = monthly == amt.toDouble(),
+                                onClick = { monthlyText = amt.toString() },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     Text("Expected return", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = NavyText)
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         listOf(8.0, 10.0, 12.0, 15.0).forEach { r ->
