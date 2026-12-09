@@ -477,6 +477,19 @@ fun SipScreen(state: AppState) {
                             singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(5.0, 10.0, 15.0, 20.0, 30.0).forEach { t ->
+                            FilterChip(
+                                selected = years == t,
+                                onClick = { yearsText = t.toInt().toString() },
+                                label = { Text("${t.toInt()} yrs", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     if (result != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Maturity value  ₹${CalcFormat.money(result.futureValue)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
