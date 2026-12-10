@@ -1368,6 +1368,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
+        ToolCardDef("PDF to PowerPoint", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PDF into editable slides — one slide per page") { it.openPdf("PDF to PowerPoint") },
         ToolCardDef("Crop PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF0E7490), desc = "Trim white margins off PDF pages before printing") { it.openPdf("Crop PDF") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
@@ -2219,7 +2220,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2352,6 +2353,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF Metadata", IconKind.Info, Color(0xFF64748B)),
                     Triple("PDF to Word", IconKind.FileText, Color(0xFF1E40AF)),
                     Triple("PDF to Excel", IconKind.FileText, Color(0xFF217346)),
+                    Triple("PDF to PowerPoint", IconKind.FileText, Color(0xFFD24726)),
                     Triple("Crop PDF", IconKind.FileText, Color(0xFF0E7490)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
@@ -3051,6 +3053,10 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Turns a PDF's tables and text into an editable Excel (.xlsx) spreadsheet — each PDF page becomes a sheet, and columns are detected from the spacing between words, so a bill, statement or rate list lands in real cells. Numbers stay numbers. Scanned image-only PDFs have no text to convert.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "PDF to PowerPoint" -> {
+                            Text("Turns a PDF into an editable PowerPoint (.pptx) deck — each PDF page becomes one slide, and the page's text comes out as editable paragraphs in a text box, so a notice, rate list or school handout can be presented or restyled. Layout, images and tables are not kept; the text stays editable. Scanned image-only PDFs have no text to convert.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Crop PDF" -> {
                             Text("Cut the white margins off a scanned form, Aadhaar or certificate before printing — auto-trim finds the content edges, or set the margins yourself in millimetres. Text stays searchable; nothing is re-drawn as an image.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3328,6 +3334,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF Metadata" -> "Save Metadata"
                             "PDF to Word" -> "Convert to Word"
                             "PDF to Excel" -> "Convert to Excel"
+                            "PDF to PowerPoint" -> "Convert to Slides"
                             "Crop PDF" -> "Download Cropped PDF"
                             "PDF to Text" -> "Convert to Text"
                             "Scan to Text" -> "Read Text"
@@ -3538,6 +3545,17 @@ fun PdfConverterScreen(state: AppState) {
                                     resultMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                                     statusText = "Converted ${res.asyncStr("pages")} page(s) to Excel — ${res.asyncStr("rows")} rows — download the .xlsx file."
                                     recordHistory("PDF to Excel", "PDF converted to Excel", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "PDF to PowerPoint" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("pdfToPptx", "{\"pdf\":\"$b64\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = "converted.pptx"
+                                    resultMime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                                    statusText = "Converted ${res.asyncStr("pages")} page(s) to PowerPoint — ${res.asyncStr("slides")} slides, ${res.asyncStr("paragraphs")} paragraphs — download the .pptx file."
+                                    recordHistory("PDF to PowerPoint", "PDF converted to PowerPoint", "${res.asyncStr("pages")} pages")
                                 }
                             }
                             "Crop PDF" -> scope.launch {

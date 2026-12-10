@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261209d" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261210a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -617,6 +617,174 @@
                 '<dimension ref="' + dim + '"/>' + colsXml +
                 '<sheetData>' + rowsXml + '</sheetData></worksheet>';
             entries.push(['xl/worksheets/sheet' + (i + 1) + '.xml', enc.encode(sheetXml)]);
+        });
+        return qmZipStore(entries);
+    }
+
+
+    // ── Minimal .pptx writer (original code, no library) ─────────────────
+    // A .pptx is a ZIP of PresentationML XML (qmZipStore: same stored-entry
+    // ZIP as qmBuildDocx/qmBuildXlsx). One slide per PDF page; each page's
+    // paragraphs go into one text box as editable runs with their font
+    // sizes. A minimal theme/layout/master is included so PowerPoint and
+    // LibreOffice open the file. Layout, images and tables are NOT kept.
+    // slides: [{ paras: [{ runs: [{ text, sizePt }] }] }]
+    function qmBuildPptx(slides) {
+        var enc = new TextEncoder();
+        var P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+        var A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+        var R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+        var n = slides.length;
+        var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>' +
+            '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
+            '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
+            '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
+            '<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>' +
+            '<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>' +
+            '<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>' +
+            '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+            '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>';
+        for (var i = 1; i <= n; i++) {
+            ct += '<Override PartName="/ppt/slides/slide' + i + '.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
+        }
+        ct += '</Types>';
+        var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>' +
+            '</Relationships>';
+        var sldIds = '', presRels = '';
+        presRels += '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>';
+        for (var j = 1; j <= n; j++) {
+            sldIds += '<p:sldId id="' + (255 + j) + '" r:id="rId' + (j + 1) + '"/>';
+            presRels += '<Relationship Id="rId' + (j + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide' + j + '.xml"/>';
+        }
+        var ridBase = n + 2;
+        presRels += '<Relationship Id="rId' + ridBase + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/>' +
+            '<Relationship Id="rId' + (ridBase + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/>' +
+            '<Relationship Id="rId' + (ridBase + 2) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/>' +
+            '<Relationship Id="rId' + (ridBase + 3) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>';
+        var pres = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:presentation xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '">' +
+            '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>' +
+            '<p:sldIdLst>' + sldIds + '</p:sldIdLst>' +
+            '<p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>';
+        var presRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + presRels + '</Relationships>';
+        var layout = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:sldLayout xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '" type="blank">' +
+            '<p:cSld name="Blank"><p:spTree>' +
+            '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+            '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/><a:chOff x="0" y="0"/><a:chExt cx="12192000" cy="6858000"/></a:xfrm></p:grpSpPr>' +
+            '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>';
+        var layoutRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>' +
+            '</Relationships>';
+        var master = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:sldMaster xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '">' +
+            '<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>' +
+            '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+            '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/><a:chOff x="0" y="0"/><a:chExt cx="12192000" cy="6858000"/></a:xfrm></p:grpSpPr>' +
+            '</p:spTree></p:cSld>' +
+            '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>' +
+            '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>' +
+            '<p:txStyles><p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3200"/></a:lvl1pPr></p:titleStyle>' +
+            '<p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle>' +
+            '<p:otherStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>';
+        var masterRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>' +
+            '</Relationships>';
+        var theme = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<a:theme xmlns:a="' + A + '" name="Kitnook"><a:themeElements>' +
+            '<a:clrScheme name="Office">' +
+            '<a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>' +
+            '<a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>' +
+            '<a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2>' +
+            '<a:accent1><a:srgbClr val="4F81BD"/></a:accent1><a:accent2><a:srgbClr val="C0504D"/></a:accent2>' +
+            '<a:accent3><a:srgbClr val="9BBB59"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4>' +
+            '<a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6>' +
+            '<a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink>' +
+            '</a:clrScheme>' +
+            '<a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>' +
+            '<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>' +
+            '<a:fmtScheme name="Office">' +
+            '<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>' +
+            '<a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill>' +
+            '<a:solidFill><a:schemeClr val="phClr"><a:shade val="95000"/></a:schemeClr></a:solidFill></a:fillStyleLst>' +
+            '<a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>' +
+            '<a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>' +
+            '<a:ln w="28575"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>' +
+            '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle>' +
+            '<a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="38100" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="38000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst>' +
+            '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>' +
+            '<a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill>' +
+            '<a:solidFill><a:schemeClr val="phClr"><a:shade val="95000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst>' +
+            '</a:fmtScheme></a:themeElements></a:theme>';
+        var presProps = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:presentationPr xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '">' +
+            '<p:showPr loop="0" showNarration="1"/></p:presentationPr>';
+        var viewProps = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<p:viewPr xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '" lastView="sldView">' +
+            '<p:slideViewPr><p:cSldViewPr/></p:slideViewPr></p:viewPr>';
+        var tableStyles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<a:tblStyleLst xmlns:a="' + A + '" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>';
+        var coreProps = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+            '<dc:title>Converted by Kitnook</dc:title><dc:creator>Kitnook</dc:creator></cp:coreProperties>';
+        var appProps = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">' +
+            '<Application>Kitnook</Application><Slides>' + n + '</Slides></Properties>';
+        var entries = [
+            ['[Content_Types].xml', enc.encode(ct)],
+            ['_rels/.rels', enc.encode(rels)],
+            ['ppt/presentation.xml', enc.encode(pres)],
+            ['ppt/_rels/presentation.xml.rels', enc.encode(presRelsXml)],
+            ['ppt/slideLayouts/slideLayout1.xml', enc.encode(layout)],
+            ['ppt/slideLayouts/_rels/slideLayout1.xml.rels', enc.encode(layoutRels)],
+            ['ppt/slideMasters/slideMaster1.xml', enc.encode(master)],
+            ['ppt/slideMasters/_rels/slideMaster1.xml.rels', enc.encode(masterRels)],
+            ['ppt/theme/theme1.xml', enc.encode(theme)],
+            ['ppt/presProps.xml', enc.encode(presProps)],
+            ['ppt/viewProps.xml', enc.encode(viewProps)],
+            ['ppt/tableStyles.xml', enc.encode(tableStyles)],
+            ['docProps/core.xml', enc.encode(coreProps)],
+            ['docProps/app.xml', enc.encode(appProps)]
+        ];
+        slides.forEach(function (sl, si) {
+            var parasXml = '';
+            var paras = sl.paras || [];
+            if (!paras.length) parasXml = '<a:p/>';
+            paras.forEach(function (p) {
+                parasXml += '<a:p>';
+                (p.runs || []).forEach(function (r) {
+                    var sz = Math.round(Math.min(32, Math.max(8, r.sizePt || 18)) * 100);
+                    parasXml += '<a:r><a:rPr lang="en-US" sz="' + sz + '"/><a:t xml:space="preserve">' +
+                        qmXmlEsc(r.text) + '</a:t></a:r>';
+                });
+                parasXml += '</a:p>';
+            });
+            var slideXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<p:sld xmlns:a="' + A + '" xmlns:r="' + R + '" xmlns:p="' + P + '">' +
+                '<p:cSld><p:spTree>' +
+                '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
+                '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="6858000"/><a:chOff x="0" y="0"/><a:chExt cx="12192000" cy="6858000"/></a:xfrm></p:grpSpPr>' +
+                '<p:sp><p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr txBox="1"/></p:nvSpPr>' +
+                '<p:spPr><a:xfrm><a:off x="457200" y="365760"/><a:ext cx="11277600" cy="6127680"/></a:xfrm></p:spPr>' +
+                '<p:txBody><a:bodyPr wrap="square"><a:normAutofit fontScale="85000" lnSpcReduction="15000"/></a:bodyPr><a:lstStyle/>' +
+                parasXml + '</p:txBody></p:sp>' +
+                '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+            entries.push(['ppt/slides/slide' + (si + 1) + '.xml', enc.encode(slideXml)]);
+            var slideRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
+                '</Relationships>';
+            entries.push(['ppt/slides/_rels/slide' + (si + 1) + '.xml.rels', enc.encode(slideRels)]);
         });
         return qmZipStore(entries);
     }
@@ -1293,6 +1461,64 @@ function qmProtectPdfBytes(inputBytes, password) {
                     if (!hasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
                     var wbytes = qmBuildDocx(wparas);
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(wbytes), pages: wtotal, paragraphs: wparas.length });
+                } else if (op === 'pdfToPptx') {
+                    // PDF to PowerPoint: same pdf.js text extraction as PDF
+                    // to Word, but each PDF page becomes one slide and the
+                    // page's paragraphs become editable text in a text box
+                    // (qmBuildPptx: real .pptx, written from scratch — no
+                    // library). Layout, images and tables are NOT kept; the
+                    // text comes out as clean editable paragraphs, one slide
+                    // per page. Scanned image-only PDFs have no text to
+                    // convert.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var ppdf = await qmGetJsDoc(args.pdf);
+                    var pslides = [], ptotal = 0, pparas = 0;
+                    for (var pp = 1; pp <= ppdf.numPages; pp++) {
+                        var ppage = await ppdf.getPage(pp);
+                        var ptc = await ppage.getTextContent();
+                        var pitems = [];
+                        ptc.items.forEach(function (it) {
+                            if (!it.str || !it.str.trim()) return;
+                            var ptr = it.transform || [0, 0, 0, 0, 0, 0];
+                            pitems.push({
+                                str: it.str, x: ptr[4] || 0, y: ptr[5] || 0,
+                                size: Math.min(30, Math.max(8, Math.abs(ptr[3]) || 11))
+                            });
+                        });
+                        var plines = [];
+                        pitems.sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); });
+                        pitems.forEach(function (it) {
+                            var pln = null;
+                            for (var pli = 0; pli < plines.length; pli++) {
+                                if (Math.abs(plines[pli].y - it.y) <= 3) { pln = plines[pli]; break; }
+                            }
+                            if (!pln) { pln = { y: it.y, items: [] }; plines.push(pln); }
+                            pln.items.push(it);
+                        });
+                        plines.sort(function (a, b) { return b.y - a.y; });
+                        var ppageParas = [], pcur = null, pprevY = null, pprevH = 12;
+                        plines.forEach(function (ln) {
+                            ln.items.sort(function (a, b) { return a.x - b.x; });
+                            var ph = 12, ptxt = '';
+                            ln.items.forEach(function (it) {
+                                ph = Math.max(ph, it.size || 12);
+                                if (ptxt && !ptxt.endsWith(' ') && it.str.charAt(0) !== ' ') ptxt += ' ';
+                                ptxt += it.str;
+                            });
+                            var pgap = (pprevY === null) ? 0 : (pprevY - ln.y);
+                            if (pcur === null || pgap > pprevH * 1.8) { pcur = { runs: [] }; ppageParas.push(pcur); }
+                            if (pcur.runs.length) pcur.runs.push({ text: ' ', sizePt: null });
+                            pcur.runs.push({ text: ptxt, sizePt: ph });
+                            pprevY = ln.y; pprevH = ph;
+                        });
+                        pparas += ppageParas.length;
+                        pslides.push({ paras: ppageParas });
+                        ptotal++;
+                    }
+                    var phasText = pslides.some(function (s) { return (s.paras || []).some(function (p) { return p.runs && p.runs.length; }); });
+                    if (!phasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
+                    var pbytes = qmBuildPptx(pslides);
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(pbytes), pages: ptotal, paragraphs: pparas, slides: pslides.length });
                 } else if (op === 'pdfToText') {
                     // PDF to Text: same pdf.js text extraction as PDF to
                     // Word, but the output is a plain .txt file — one
@@ -5191,7 +5417,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261209d"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261210a"></script>
 </head>
 <body>
 <div id="qm-app"></div>

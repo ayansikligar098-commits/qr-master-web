@@ -1630,6 +1630,20 @@ fun SiScreen(state: AppState) {
                             singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
                         )
                     }
+                    // Common shop udhaar rates — tap instead of typing.
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("1", "2", "3", "5").forEach { v ->
+                            FilterChip(
+                                selected = rateText == v,
+                                onClick = { rateText = v },
+                                label = { Text("$v%", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     if (result != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Monthly interest  ₹${CalcFormat.money(result.monthlyInterest)}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
