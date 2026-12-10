@@ -1500,6 +1500,19 @@ fun EmiScreen(state: AppState) {
                         label = { Text("Loan amount ₹") },
                         singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("8", "9", "10", "12").forEach { v ->
+                            FilterChip(
+                                selected = rateText == v,
+                                onClick = { rateText = v },
+                                label = { Text("$v%", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = rateText, onValueChange = { rateText = it },
