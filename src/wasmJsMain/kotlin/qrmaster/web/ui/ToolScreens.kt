@@ -1149,6 +1149,21 @@ fun CurrencyScreen(state: AppState) {
                                 label = { Text("Amount") }, singleLine = true, shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            // Common amounts as one-tap chips, same pattern
+                            // as the EMI/SIP amount chips.
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                listOf("100", "500", "1000", "5000").forEach { v ->
+                                    FilterChip(
+                                        selected = amount == v,
+                                        onClick = { amount = v },
+                                        label = { Text(v, fontSize = 12.sp) },
+                                        shape = RoundedCornerShape(20.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                                 LabeledDropdown("From", currencies.map { "${it.code} — ${it.name}" }, fromIdx,
                                     { fromCode = currencies[it].code }, Modifier.weight(1f))
