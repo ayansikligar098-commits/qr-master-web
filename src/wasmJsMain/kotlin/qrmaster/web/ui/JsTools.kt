@@ -441,6 +441,13 @@ val IMAGE_SPEC = FileSpec(
 )
 
 /** Scan to Text rule: one scanned PDF (first 10 pages are read) or one photo. */
+/** Word to PDF rule: one .docx document (old .doc is not supported). */
+val WORD_SPEC = FileSpec(
+    acceptAttr = ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    tokens = listOf(".docx"),
+    maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "Word document"
+)
+
 val OCR_SPEC = FileSpec(
     acceptAttr = "application/pdf,.pdf,image/*",
     tokens = listOf(".pdf", "application/pdf", "image/"),

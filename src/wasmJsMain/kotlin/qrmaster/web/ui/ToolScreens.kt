@@ -1259,6 +1259,19 @@ fun PercentScreen(state: AppState) {
                             singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("5", "10", "18", "50").forEach { v ->
+                            FilterChip(
+                                selected = percent == v,
+                                onClick = { percent = v },
+                                label = { Text("$v%", fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     if (heroResult != null) {
                         Text(heroResult, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
                         Row {
@@ -1308,6 +1321,23 @@ fun PercentScreen(state: AppState) {
                             label = { Text(when (mode) { 0 -> "Total (Y)"; 1 -> "To (Y)"; else -> "Discount (% off)" }) },
                             singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)
                         )
+                    }
+                    if (mode == 2) {
+                        // Common sale discounts as one-tap chips, same pattern
+                        // as the percent chips in the card above.
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            listOf("10", "25", "40", "50").forEach { v ->
+                                FilterChip(
+                                    selected = b == v,
+                                    onClick = { b = v },
+                                    label = { Text("$v%", fontSize = 12.sp) },
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
                     }
                     if (extraResult != null) {
                         Text(extraResult, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = PurplePrimary)
@@ -1500,6 +1530,21 @@ fun EmiScreen(state: AppState) {
                         label = { Text("Loan amount ₹") },
                         singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    // Common loan amounts as one-tap chips, same pattern as
+                    // the SIP amount chips — a bike, a car, a home loan.
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf(100000 to "₹1 lakh", 500000 to "₹5 lakh", 1000000 to "₹10 lakh", 2500000 to "₹25 lakh").forEach { (amt, label) ->
+                            FilterChip(
+                                selected = principal == amt.toString(),
+                                onClick = { principal = amt.toString() },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         listOf("8", "9", "10", "12").forEach { v ->
                             FilterChip(

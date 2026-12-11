@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261210b" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261211a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -1122,6 +1122,528 @@ function qmProtectPdfBytes(inputBytes, password) {
 }
 
 
+    // ── Word to PDF ────────────────────────────────────────────────────
+    // Converts a Word .docx into a real PDF in the browser: the .docx is
+    // unzipped with JSZip (already bundled for Zip Extract), its document
+    // XML is parsed here (paragraphs, runs with bold/italic/size/colour,
+    // alignment, headings, bullet/numbered lists, tables, embedded
+    // PNG/JPG pictures, page size + margins), and the pages are drawn
+    // with pdf-lib's standard fonts so the text stays selectable.
+    // Text the standard fonts cannot encode (Hindi, ₹, emoji…) is drawn
+    // through a canvas strip instead, so it is never dropped or mangled.
+    // Original code — no converter library.
+    function qmXmlDecode(s) {
+        return (s || '')
+            .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+            .replace(/&#x([0-9a-fA-F]+);/g, function (m, h) { return String.fromCodePoint(parseInt(h, 16)); })
+            .replace(/&#(\d+);/g, function (m, d) { return String.fromCodePoint(parseInt(d, 10)); })
+            .replace(/&amp;/g, '&');
+    }
+    function qmXmlAttr(tag, name) {
+        var m = new RegExp('(?:^|\\s)' + name.replace(':', '\\:') + '="([^"]*)"').exec(tag || '');
+        return m ? qmXmlDecode(m[1]) : null;
+    }
+    function qmWinAnsiOk(s) {
+        var extra = { 0x20AC: 1, 0x2018: 1, 0x2019: 1, 0x201C: 1, 0x201D: 1, 0x2013: 1, 0x2014: 1, 0x2026: 1, 0x2022: 1, 0x2020: 1, 0x2021: 1, 0x2030: 1, 0x2039: 1, 0x203A: 1, 0x2044: 1 };
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c >= 0x20 && c <= 0x7E) continue;
+            if (c >= 0xA0 && c <= 0xFF) continue;
+            if (extra[c]) continue;
+            return false;
+        }
+        return true;
+    }
+    async function qmWordToPdf(docxBytes) {
+        if (typeof JSZip === 'undefined') {
+            if (window.__qmLoadZipLib) window.__qmLoadZipLib();
+            for (var wi = 0; wi < 60 && typeof JSZip === 'undefined'; wi++) {
+                await new Promise(function (r) { setTimeout(r, 250); });
+            }
+            if (typeof JSZip === 'undefined') throw new Error('The Word reader is still loading. Try again in a moment.');
+        }
+        var zip;
+        try { zip = await JSZip.loadAsync(docxBytes); }
+        catch (e) { throw new Error('This file could not be read as a Word document. Please choose a .docx file (old .doc files are not supported).'); }
+        var docFile = zip.file('word/document.xml');
+        if (!docFile) throw new Error('This file could not be read as a Word document. Please choose a .docx file (old .doc files are not supported).');
+        var xml = await docFile.async('string');
+
+        // Relationships (pictures): rId -> target path inside the zip.
+        var rels = {};
+        var relFile = zip.file('word/_rels/document.xml.rels');
+        if (relFile) {
+            var relXml = await relFile.async('string');
+            var relRe = /<Relationship\b[^>]*>/g, relM;
+            while ((relM = relRe.exec(relXml))) {
+                var rid = qmXmlAttr(relM[0], 'Id'), rtarget = qmXmlAttr(relM[0], 'Target');
+                if (rid && rtarget) rels[rid] = rtarget.replace(/^\//, '').replace(/^word\//, '');
+            }
+        }
+        // Styles: styleId -> {size, bold, italic, basedOn}; doc default size.
+        var styles = {}, defaultSize = 11;
+        var styleFile = zip.file('word/styles.xml');
+        if (styleFile) {
+            var stXml = await styleFile.async('string');
+            var dd = /<w:docDefaults>[\s\S]*?<w:sz w:val="(\d+)"/.exec(stXml);
+            if (dd) defaultSize = Math.max(8, Math.min(24, parseInt(dd[1], 10) / 2));
+            var stRe = /<w:style\b[^>]*w:styleId="([^"]*)"[^>]*>([\s\S]*?)<\/w:style>/g, stM;
+            while ((stM = stRe.exec(stXml))) {
+                var body = stM[2], rpr = (/<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(body) || [])[1] || '';
+                var szM = /<w:sz w:val="(\d+)"/.exec(rpr);
+                var sppr = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(body) || [])[1] || '';
+                var snum = /<w:numPr>([\s\S]*?)<\/w:numPr>/.exec(sppr);
+                styles[stM[1]] = {
+                    size: szM ? parseInt(szM[1], 10) / 2 : null,
+                    bold: /<w:b(?:\s[^>]*)?\/>/.test(rpr) && !/<w:b w:val="(?:false|0|off)"/.test(rpr),
+                    italic: /<w:i(?:\s[^>]*)?\/>/.test(rpr) && !/<w:i w:val="(?:false|0|off)"/.test(rpr),
+                    basedOn: (/<w:basedOn w:val="([^"]*)"/.exec(body) || [])[1] || null,
+                    // List Bullet / List Number carry their numbering in
+                    // the STYLE's paragraph properties, not the paragraph.
+                    list: snum ? {
+                        level: parseInt((/<w:ilvl w:val="(\d+)"/.exec(snum[1]) || [])[1] || '0', 10),
+                        numId: (/<w:numId w:val="(\d+)"/.exec(snum[1]) || [])[1] || ''
+                    } : null,
+                    jc: (/<w:jc w:val="([^"]*)"/.exec(sppr) || [])[1] || ''
+                };
+            }
+        }
+        function styleOf(id) {
+            var out = { size: null, bold: false, italic: false, list: null, jc: '' }, seen = {}, cur = id;
+            while (cur && styles[cur] && !seen[cur]) {
+                seen[cur] = 1;
+                var s = styles[cur];
+                if (out.size === null && s.size) out.size = s.size;
+                if (s.bold) out.bold = true;
+                if (s.italic) out.italic = true;
+                if (!out.list && s.list) out.list = s.list;
+                if (!out.jc && s.jc) out.jc = s.jc;
+                cur = s.basedOn;
+            }
+            return out;
+        }
+        // Numbering: numId -> abstractId; abstractId:level -> {fmt, text}.
+        var numToAbstract = {}, abstractLevels = {};
+        var numFile = zip.file('word/numbering.xml');
+        if (numFile) {
+            var numXml = await numFile.async('string');
+            var absRe = /<w:abstractNum\b[^>]*w:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g, absM;
+            while ((absM = absRe.exec(numXml))) {
+                var lvlRe = /<w:lvl\b[^>]*w:ilvl="(\d+)"[^>]*>([\s\S]*?)<\/w:lvl>/g, lvlM;
+                while ((lvlM = lvlRe.exec(absM[2]))) {
+                    abstractLevels[absM[1] + ':' + lvlM[1]] = {
+                        fmt: (/<w:numFmt w:val="([^"]*)"/.exec(lvlM[2]) || [])[1] || 'bullet',
+                        text: qmXmlDecode((/<w:lvlText w:val="([^"]*)"/.exec(lvlM[2]) || [])[1] || '')
+                    };
+                }
+            }
+            var numRe = /<w:num\b[^>]*w:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g, numM;
+            while ((numM = numRe.exec(numXml))) {
+                var absId = (/<w:abstractNumId w:val="(\d+)"/.exec(numM[2]) || [])[1];
+                if (absId) numToAbstract[numM[1]] = absId;
+            }
+        }
+
+        // Page size + margins from the section properties (twips -> pt).
+        var pageW = 595.28, pageH = 841.89;
+        var mar = { top: 56.7, right: 56.7, bottom: 56.7, left: 56.7 };
+        var sectM = /<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>/.exec(xml);
+        if (sectM) {
+            var pgSz = /<w:pgSz\b[^>]*>/.exec(sectM[1]);
+            if (pgSz) {
+                var pw = parseInt(qmXmlAttr(pgSz[0], 'w:w') || '0', 10);
+                var ph = parseInt(qmXmlAttr(pgSz[0], 'w:h') || '0', 10);
+                if (pw > 0) pageW = pw / 20;
+                if (ph > 0) pageH = ph / 20;
+            }
+            var pgMar = /<w:pgMar\b[^>]*>/.exec(sectM[1]);
+            if (pgMar) {
+                ['top', 'right', 'bottom', 'left'].forEach(function (side) {
+                    var v = parseInt(qmXmlAttr(pgMar[0], 'w:' + side) || '', 10);
+                    if (!isNaN(v) && v >= 0) mar[side] = Math.min(v / 20, 144);
+                });
+            }
+        }
+
+        function parseRuns(pXml, base) {
+            var runs = [];
+            var runRe = /<w:r\b[^>]*>([\s\S]*?)<\/w:r>|<w:r\b[^>]*\/>/g, rm;
+            while ((rm = runRe.exec(pXml))) {
+                var rXml = rm[1] || '';
+                if (/<w:br[^>]*w:type="page"/.test(rXml)) { runs.push({ pageBreak: true }); continue; }
+                var rpr = (/<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(rXml) || [])[1] || '';
+                var szM2 = /<w:sz w:val="(\d+)"/.exec(rpr);
+                var colM = /<w:color w:val="([0-9A-Fa-f]{6})"/.exec(rpr);
+                var style = {
+                    size: szM2 ? Math.max(6, Math.min(48, parseInt(szM2[1], 10) / 2)) : base.size,
+                    bold: base.bold || (/<w:b(?:\s[^>]*)?\/>/.test(rpr) && !/<w:b w:val="(?:false|0|off)"/.test(rpr)),
+                    italic: base.italic || (/<w:i(?:\s[^>]*)?\/>/.test(rpr) && !/<w:i w:val="(?:false|0|off)"/.test(rpr)),
+                    underline: /<w:u(?:\s[^>]*)?\/>/.test(rpr) && !/<w:u w:val="none"/.test(rpr),
+                    color: colM ? colM[1] : null
+                };
+                if (/<w:vertAlign w:val="(?:superscript|subscript)"/.test(rpr)) style.size = Math.max(6, style.size * 0.75);
+                // Embedded picture in this run?
+                var blip = /<a:blip[^>]*r:embed="([^"]*)"/.exec(rXml);
+                if (blip && rels[blip[1]]) {
+                    var ext = /<wp:extent[^>]*cx="(\d+)"[^>]*cy="(\d+)"/.exec(rXml) ||
+                              /<wp:extent[^>]*cy="(\d+)"[^>]*cx="(\d+)"/.exec(rXml);
+                    var iw = 0, ih = 0;
+                    if (ext) {
+                        if (ext[0].indexOf('cx=') < ext[0].indexOf('cy=')) { iw = parseInt(ext[1], 10) / 12700; ih = parseInt(ext[2], 10) / 12700; }
+                        else { ih = parseInt(ext[1], 10) / 12700; iw = parseInt(ext[2], 10) / 12700; }
+                    }
+                    runs.push({ image: rels[blip[1]], w: iw, h: ih });
+                }
+                var text = '';
+                var tRe = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\s*\/>|<w:br\s*\/>|<w:cr\s*\/>/g, tm;
+                while ((tm = tRe.exec(rXml))) {
+                    if (tm[1] !== undefined) text += qmXmlDecode(tm[1]);
+                    else if (tm[0].indexOf('tab') >= 0) text += '    ';
+                    else text += '\n';
+                }
+                if (text) runs.push({ text: text, size: style.size, bold: style.bold, italic: style.italic, underline: style.underline, color: style.color });
+            }
+            return runs;
+        }
+        function parseParagraph(pXml) {
+            var ppr = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(pXml) || [])[1] || '';
+            var styleId = (/<w:pStyle w:val="([^"]*)"/.exec(ppr) || [])[1] || '';
+            var st = styleOf(styleId);
+            var heading = /^Heading(\d)$/i.exec(styleId) || /^heading\s*(\d)$/i.exec(styleId);
+            var base = {
+                size: st.size || defaultSize,
+                bold: st.bold, italic: st.italic
+            };
+            if (/^Title$/i.test(styleId)) { base.size = st.size || 26; base.bold = true; }
+            else if (heading) {
+                var lvl = parseInt(heading[1], 10);
+                base.size = st.size || [20, 16, 14, 12, 11, 11][Math.min(lvl, 6) - 1];
+                base.bold = true;
+            }
+            var jc = (/<w:jc w:val="([^"]*)"/.exec(ppr) || [])[1] || st.jc || '';
+            var spacing = /<w:spacing\b[^>]*>/.exec(ppr);
+            var ind = /<w:ind\b[^>]*>/.exec(ppr);
+            var numPr = /<w:numPr>([\s\S]*?)<\/w:numPr>/.exec(ppr);
+            return {
+                align: jc === 'center' ? 'center' : (jc === 'right' || jc === 'end') ? 'right' : jc === 'both' ? 'justify' : 'left',
+                spaceBefore: spacing ? Math.max(0, (parseInt(qmXmlAttr(spacing[0], 'w:before') || '0', 10) || 0) / 20) : (heading || /^Title$/i.test(styleId) ? 10 : 0),
+                spaceAfter: spacing ? Math.max(0, (parseInt(qmXmlAttr(spacing[0], 'w:after') || '0', 10) || 0) / 20) : 6,
+                indentLeft: ind ? Math.max(0, (parseInt(qmXmlAttr(ind[0], 'w:left') || '0', 10) || 0) / 20) : 0,
+                firstLine: ind ? ((parseInt(qmXmlAttr(ind[0], 'w:firstLine') || '0', 10) || 0) - (parseInt(qmXmlAttr(ind[0], 'w:hanging') || '0', 10) || 0)) / 20 : 0,
+                list: numPr ? {
+                    level: parseInt((/<w:ilvl w:val="(\d+)"/.exec(numPr[1]) || [])[1] || '0', 10),
+                    numId: (/<w:numId w:val="(\d+)"/.exec(numPr[1]) || [])[1] || ''
+                } : st.list,
+                runs: parseRuns(pXml, base),
+                baseSize: base.size
+            };
+        }
+
+        // Top-level body blocks, in order: paragraphs and tables.
+        var bodyM = /<w:body>([\s\S]*)<\/w:body>/.exec(xml);
+        var bodyXml = bodyM ? bodyM[1] : xml;
+        var blocks = [];
+        var blockRe = /<w:tbl>([\s\S]*?)<\/w:tbl>|<w:p\b[^>]*>([\s\S]*?)<\/w:p>|<w:p\b[^>]*\/>/g, bm;
+        while ((bm = blockRe.exec(bodyXml))) {
+            if (bm[1] !== undefined) {
+                var tblXml = bm[1];
+                var grid = [];
+                var gridM = /<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/.exec(tblXml);
+                if (gridM) {
+                    var gcRe = /<w:gridCol w:w="(\d+)"/g, gcM;
+                    while ((gcM = gcRe.exec(gridM[1]))) grid.push(parseInt(gcM[1], 10) / 20);
+                }
+                var rows = [];
+                var trRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/g, trM;
+                while ((trM = trRe.exec(tblXml))) {
+                    var cells = [];
+                    var tcRe = /<w:tc>([\s\S]*?)<\/w:tc>/g, tcM;
+                    while ((tcM = tcRe.exec(trM[1]))) {
+                        var paras = [];
+                        var cpRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>|<w:p\b[^>]*\/>/g, cpM;
+                        while ((cpM = cpRe.exec(tcM[1]))) paras.push(parseParagraph(cpM[0]));
+                        var span = parseInt((/<w:gridSpan w:val="(\d+)"/.exec(tcM[1]) || [])[1] || '1', 10);
+                        cells.push({ paras: paras, span: Math.max(1, span) });
+                    }
+                    if (cells.length) rows.push(cells);
+                }
+                if (rows.length) blocks.push({ table: rows, grid: grid });
+            } else {
+                blocks.push({ para: parseParagraph(bm[0]) });
+            }
+        }
+        if (!blocks.length) throw new Error('This Word document appears to be empty — there is nothing to convert.');
+
+        // ── Draw with pdf-lib ──────────────────────────────────────────
+        var PDFDocument = PDFLib.PDFDocument;
+        var doc = await PDFDocument.create();
+        var fonts = {
+            n: await doc.embedFont(PDFLib.StandardFonts.Helvetica),
+            b: await doc.embedFont(PDFLib.StandardFonts.HelveticaBold),
+            i: await doc.embedFont(PDFLib.StandardFonts.HelveticaOblique),
+            bi: await doc.embedFont(PDFLib.StandardFonts.HelveticaBoldOblique)
+        };
+        function fontOf(r) { return fonts[(r.bold ? 'b' : '') + (r.italic ? 'i' : '') || 'n']; }
+        var contentW = pageW - mar.left - mar.right;
+        var page = null, cursorY = 0, pageCount = 0, paraCount = 0;
+        function newPage() {
+            page = doc.addPage([pageW, pageH]);
+            cursorY = pageH - mar.top;
+            pageCount++;
+        }
+        newPage();
+        function ensureSpace(h) {
+            if (cursorY - h < mar.bottom && cursorY < pageH - mar.top - 1) newPage();
+        }
+        var measureCanvas = null;
+        function canvasMeasure(text, r) {
+            if (typeof document === 'undefined') return text.length * r.size * 0.55;
+            if (!measureCanvas) measureCanvas = document.createElement('canvas').getContext('2d');
+            measureCanvas.font = (r.italic ? 'italic ' : '') + (r.bold ? 'bold ' : '') + r.size + 'px Arial, sans-serif';
+            return measureCanvas.measureText(text).width;
+        }
+        function measure(text, r) {
+            if (qmWinAnsiOk(text)) return fontOf(r).widthOfTextAtSize(text, r.size);
+            return canvasMeasure(text, r);
+        }
+        function hexColor(hex) {
+            if (!hex) return PDFLib.rgb(0.09, 0.11, 0.16);
+            var n = parseInt(hex, 16);
+            return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+        }
+        // One wrapped line: array of {text, run} word pieces (spaces kept
+        // as their own pieces so justification can stretch them).
+        async function drawLine(pieces, x, width, align, justify) {
+            var maxSize = 0, lineW = 0;
+            pieces.forEach(function (p) { maxSize = Math.max(maxSize, p.run.size); lineW += measure(p.text, p.run); });
+            var lineH = Math.max(10, maxSize * 1.3);
+            ensureSpace(lineH);
+            var startX = x;
+            if (align === 'center') startX = x + Math.max(0, (width - lineW) / 2);
+            else if (align === 'right') startX = x + Math.max(0, width - lineW);
+            var extra = 0;
+            if (justify && align === 'justify') {
+                var gaps = pieces.filter(function (p) { return p.text === ' '; }).length;
+                if (gaps > 0 && lineW < width) extra = (width - lineW) / gaps;
+            }
+            var baseline = cursorY - maxSize;
+            var lineText = pieces.map(function (p) { return p.text; }).join('');
+            if (qmWinAnsiOk(lineText)) {
+                var cx = startX;
+                pieces.forEach(function (p) {
+                    var w = measure(p.text, p.run);
+                    if (p.text.trim()) {
+                        page.drawText(p.text, { x: cx, y: baseline, size: p.run.size, font: fontOf(p.run), color: hexColor(p.run.color) });
+                        if (p.run.underline) {
+                            page.drawLine({ start: { x: cx, y: baseline - 1.5 }, end: { x: cx + w, y: baseline - 1.5 }, thickness: 0.7, color: hexColor(p.run.color) });
+                        }
+                    }
+                    cx += w + (p.text === ' ' ? extra : 0);
+                });
+            } else if (typeof document !== 'undefined') {
+                // Canvas strip for Hindi / ₹ / emoji text.
+                var scale = 3;
+                var cv = document.createElement('canvas');
+                cv.width = Math.max(2, Math.ceil((lineW + extra * pieces.length + 4) * scale));
+                cv.height = Math.ceil(lineH * scale);
+                var ctx = cv.getContext('2d');
+                ctx.textBaseline = 'alphabetic';
+                var px = 0;
+                pieces.forEach(function (p) {
+                    var w = measure(p.text, p.run);
+                    if (p.text.trim()) {
+                        ctx.font = (p.run.italic ? 'italic ' : '') + (p.run.bold ? 'bold ' : '') + (p.run.size * scale) + 'px Arial, sans-serif';
+                        ctx.fillStyle = p.run.color ? '#' + p.run.color : '#171c29';
+                        ctx.fillText(p.text, px * scale, maxSize * scale);
+                        if (p.run.underline) ctx.fillRect(px * scale, (maxSize + 1.5) * scale, w * scale, Math.max(1, 0.7 * scale));
+                    }
+                    px += w + (p.text === ' ' ? extra : 0);
+                });
+                var pngB64 = cv.toDataURL('image/png').split(',')[1];
+                var png = await doc.embedPng(qmB64ToBytes(pngB64));
+                page.drawImage(png, { x: startX, y: cursorY - lineH, width: cv.width / scale, height: lineH });
+            } else {
+                // No canvas (should not happen in the browser): keep the
+                // WinAnsi-safe characters rather than dropping the line.
+                var safe = lineText.replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+                if (safe.trim()) page.drawText(safe, { x: startX, y: baseline, size: maxSize, font: fonts.n, color: hexColor(null) });
+            }
+            cursorY -= lineH;
+            return lineH;
+        }
+        async function drawParagraph(para, x, width, listCounters) {
+            paraCount++;
+            var prefix = '';
+            var indent = para.indentLeft;
+            if (para.list) {
+                indent += 18 + para.list.level * 18;
+                var absId = numToAbstract[para.list.numId];
+                var lvlDef = absId ? abstractLevels[absId + ':' + para.list.level] : null;
+                var fmt = lvlDef ? lvlDef.fmt : 'bullet';
+                if (fmt === 'bullet' || fmt === 'none') prefix = '•  ';
+                else {
+                    var ckey = para.list.numId + ':' + para.list.level;
+                    listCounters[ckey] = (listCounters[ckey] || 0) + 1;
+                    var n = listCounters[ckey];
+                    var label = fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1)
+                        : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1)
+                        : String(n);
+                    prefix = (lvlDef && lvlDef.text ? lvlDef.text.replace('%' + (para.list.level + 1), label) : label + '.') + '  ';
+                }
+            }
+            cursorY -= para.spaceBefore;
+            var availW = Math.max(40, width - indent);
+            var firstAvailW = Math.max(40, availW - para.firstLine);
+            // Tokenise runs into word pieces; images and page breaks are
+            // their own blocks between text lines.
+            var segments = [{ pieces: [] }];
+            function pushWord(text, run) { segments[segments.length - 1].pieces.push({ text: text, run: run }); }
+            if (prefix) pushWord(prefix, { size: para.baseSize, bold: false, italic: false, underline: false, color: null });
+            para.runs.forEach(function (r) {
+                if (r.pageBreak) { segments.push({ pageBreak: true }); segments.push({ pieces: [] }); return; }
+                if (r.image) { segments.push({ image: r }); segments.push({ pieces: [] }); return; }
+                r.text.split('\n').forEach(function (part, pi) {
+                    if (pi > 0) segments.push({ pieces: [] });
+                    part.split(/(\s+)/).forEach(function (tok) {
+                        if (!tok) return;
+                        if (/^\s+$/.test(tok)) pushWord(' ', r);
+                        else pushWord(tok, r);
+                    });
+                });
+            });
+            var drewAnything = false;
+            for (var si = 0; si < segments.length; si++) {
+                var seg = segments[si];
+                if (seg.pageBreak) { newPage(); drewAnything = true; continue; }
+                if (seg.image) {
+                    var imgFile = zip.file('word/' + seg.image) || zip.file(seg.image);
+                    if (imgFile) {
+                        try {
+                            var imgBytes = await imgFile.async('uint8array');
+                            var isPng = imgBytes.length > 4 && imgBytes[0] === 0x89 && imgBytes[1] === 0x50;
+                            var isJpg = imgBytes.length > 3 && imgBytes[0] === 0xFF && imgBytes[1] === 0xD8;
+                            if (isPng || isJpg) {
+                                var emb = isPng ? await doc.embedPng(imgBytes) : await doc.embedJpg(imgBytes);
+                                var iw2 = seg.image.w || emb.width * 0.75;
+                                var ih2 = seg.image.h || emb.height * 0.75;
+                                if (iw2 > availW) { ih2 = ih2 * availW / iw2; iw2 = availW; }
+                                var maxH = pageH - mar.top - mar.bottom;
+                                if (ih2 > maxH) { iw2 = iw2 * maxH / ih2; ih2 = maxH; }
+                                ensureSpace(ih2 + 4);
+                                var imgX = x + indent + (para.align === 'center' ? Math.max(0, (availW - iw2) / 2) : 0);
+                                page.drawImage(emb, { x: imgX, y: cursorY - ih2, width: iw2, height: ih2 });
+                                cursorY -= ih2 + 4;
+                                drewAnything = true;
+                            }
+                        } catch (e) { /* one bad picture must not kill the document */ }
+                    }
+                    continue;
+                }
+                // Greedy word wrap.
+                var pieces = seg.pieces;
+                while (pieces.length && pieces[0].text === ' ') pieces.shift();
+                while (pieces.length && pieces[pieces.length - 1].text === ' ') pieces.pop();
+                if (!pieces.length) continue;
+                var lines = [], cur = [], curW = 0, limit = firstAvailW;
+                pieces.forEach(function (p) {
+                    var w = measure(p.text, p.run);
+                    if (cur.length && curW + w > limit && p.text !== ' ') {
+                        while (cur.length && cur[cur.length - 1].text === ' ') { curW -= measure(' ', cur[cur.length - 1].run); cur.pop(); }
+                        lines.push(cur); cur = []; curW = 0; limit = availW;
+                    }
+                    if (p.text === ' ' && !cur.length) return;
+                    // A single word wider than the line: split by characters.
+                    if (w > limit && p.text !== ' ') {
+                        var rest = p.text;
+                        while (rest && measure(rest, p.run) > limit) {
+                            var take = rest.length;
+                            while (take > 1 && measure(rest.slice(0, take), p.run) > limit) take--;
+                            cur.push({ text: rest.slice(0, take), run: p.run });
+                            lines.push(cur); cur = []; curW = 0; limit = availW;
+                            rest = rest.slice(take);
+                        }
+                        if (rest) { cur.push({ text: rest, run: p.run }); curW += measure(rest, p.run); }
+                        return;
+                    }
+                    cur.push(p); curW += w;
+                });
+                if (cur.length) lines.push(cur);
+                for (var li2 = 0; li2 < lines.length; li2++) {
+                    var isFirst = li2 === 0 && si === 0;
+                    var lineX = x + indent + (isFirst ? para.firstLine : 0);
+                    var lineW2 = isFirst ? firstAvailW : availW;
+                    await drawLine(lines[li2], lineX, lineW2, para.align, li2 < lines.length - 1);
+                    drewAnything = true;
+                }
+            }
+            if (!drewAnything) cursorY -= Math.max(6, para.baseSize * 0.7);
+            cursorY -= para.spaceAfter;
+        }
+        var listCounters = {};
+        for (var bi = 0; bi < blocks.length; bi++) {
+            var block = blocks[bi];
+            if (block.para) {
+                await drawParagraph(block.para, mar.left, contentW, listCounters);
+            } else if (block.table) {
+                var rows = block.table;
+                var colCount = 0;
+                rows.forEach(function (r) { colCount = Math.max(colCount, r.reduce(function (a, c) { return a + c.span; }, 0)); });
+                var colW = [];
+                if (block.grid.length >= colCount && block.grid.reduce(function (a, b) { return a + b; }, 0) > 0) {
+                    var gsum = block.grid.slice(0, colCount).reduce(function (a, b) { return a + b; }, 0);
+                    for (var gi = 0; gi < colCount; gi++) colW.push(block.grid[gi] / gsum * contentW);
+                } else {
+                    for (var gi2 = 0; gi2 < colCount; gi2++) colW.push(contentW / colCount);
+                }
+                cursorY -= 4;
+                for (var ri = 0; ri < rows.length; ri++) {
+                    var row = rows[ri];
+                    // Measure the row first by drawing into a scratch pass:
+                    // simpler — draw cell by cell, tracking the deepest
+                    // cursor, then border the row box.
+                    var rowTop = cursorY;
+                    var savedPage = page, savedCount = pageCount;
+                    var cellX = mar.left, deepest = cursorY, colIdx = 0;
+                    var cellStarts = [];
+                    for (var ci = 0; ci < row.length; ci++) {
+                        var cell = row[ci];
+                        var cw = 0;
+                        for (var s2 = 0; s2 < cell.span; s2++) cw += colW[colIdx + s2] || 0;
+                        cellStarts.push({ x: cellX, w: cw });
+                        cursorY = rowTop - 3;
+                        for (var pi2 = 0; pi2 < cell.paras.length; pi2++) {
+                            var cp = cell.paras[pi2];
+                            cp.spaceAfter = Math.min(cp.spaceAfter, 2);
+                            await drawParagraph(cp, cellX + 4, Math.max(24, cw - 8), listCounters);
+                        }
+                        if (page !== savedPage) {
+                            // Row split across pages: keep it simple and
+                            // continue on the new page without borders for
+                            // the part already drawn.
+                            savedPage = page; rowTop = pageH - mar.top;
+                        }
+                        deepest = Math.min(deepest, cursorY);
+                        cellX += cw; colIdx += cell.span;
+                    }
+                    cursorY = deepest - 3;
+                    // Borders around the row (only when it stayed on one page).
+                    if (pageCount === savedCount || page === savedPage) {
+                        var border = PDFLib.rgb(0.72, 0.75, 0.82);
+                        page.drawRectangle({ x: mar.left, y: cursorY, width: contentW, height: rowTop - cursorY, borderColor: border, borderWidth: 0.6 });
+                        cellStarts.forEach(function (cs, idx) {
+                            if (idx === 0) return;
+                            page.drawLine({ start: { x: cs.x, y: cursorY }, end: { x: cs.x, y: rowTop }, thickness: 0.6, color: border });
+                        });
+                    }
+                }
+                cursorY -= 8;
+            }
+        }
+        var bytes = await doc.save();
+        return { bytes: bytes, pages: pageCount, paragraphs: paraCount };
+    }
+
     // ── PDF operations (pdf-lib / pdf.js) ────────────────────────────────
     window.__qmPdfOp = function (op, argsJson, key) {
         key = key || 'pdf';
@@ -1519,6 +2041,13 @@ function qmProtectPdfBytes(inputBytes, password) {
                     if (!phasText) throw new Error('This PDF has no selectable text — it may be a scanned image. Try a text-based PDF.');
                     var pbytes = qmBuildPptx(pslides);
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(pbytes), pages: ptotal, paragraphs: pparas, slides: pslides.length });
+                } else if (op === 'wordToPdf') {
+                    // Word to PDF: qmWordToPdf unzips the .docx, parses
+                    // its document XML and draws real PDF pages with
+                    // pdf-lib (selectable text; Hindi/₹ lines go through
+                    // a canvas strip so nothing is dropped).
+                    var wres = await qmWordToPdf(qmB64ToBytes(args.docx));
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(wres.bytes), pages: wres.pages, paragraphs: wres.paragraphs });
                 } else if (op === 'pdfToText') {
                     // PDF to Text: same pdf.js text extraction as PDF to
                     // Word, but the output is a plain .txt file — one
@@ -5417,7 +5946,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261210b"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261211a"></script>
 </head>
 <body>
 <div id="qm-app"></div>

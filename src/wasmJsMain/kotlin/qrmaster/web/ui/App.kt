@@ -276,6 +276,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "PDF to Word" -> "pdf-to-word"
         "PDF to Excel" -> "pdf-to-excel"
         "PDF to PowerPoint" -> "pdf-to-powerpoint"
+        "Word to PDF" -> "word-to-pdf"
         "Crop PDF" -> "crop-pdf"
         "PDF to Text" -> "pdf-to-text"
         "Unlock PDF" -> "unlock-pdf"
@@ -383,6 +384,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "pdf-to-word" -> "PDF to Word | Free Online Tool | Kitnook" to "Convert a PDF into an editable Word document: free online tool."
     "pdf-to-excel" -> "PDF to Excel | Free Online Tool | Kitnook" to "Convert a PDF into an editable Excel spreadsheet: free online tool."
     "pdf-to-powerpoint" -> "PDF to PowerPoint | Free Online Tool | Kitnook" to "Convert a PDF into editable PowerPoint slides: free online tool."
+    "word-to-pdf" -> "Word to PDF | Free Online Tool | Kitnook" to "Convert a Word document into a PDF, ready to upload or print: free online tool. Files stay on your device."
     "crop-pdf" -> "Crop PDF | Free Online Tool | Kitnook" to "Trim white margins off PDF pages before printing: free online tool."
     "images-to-pdf" -> "Image to PDF | Free Online Tool | Kitnook" to "Turn photos into a single PDF: free online tool. Files stay on your device."
     "scanner" -> "Document Scanner | Free Online Tool | Kitnook" to "Scan documents with your camera and save clean PDFs: free online scanner."
@@ -457,6 +459,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "pdf-to-word" -> state.openPdf("PDF to Word")
         "pdf-to-excel" -> state.openPdf("PDF to Excel")
         "pdf-to-powerpoint" -> state.openPdf("PDF to PowerPoint")
+        "word-to-pdf" -> state.openPdf("Word to PDF")
         "crop-pdf" -> state.openPdf("Crop PDF")
         "pdf-to-text" -> state.openPdf("PDF to Text")
         "scan-to-text" -> state.openPdf("Scan to Text")
