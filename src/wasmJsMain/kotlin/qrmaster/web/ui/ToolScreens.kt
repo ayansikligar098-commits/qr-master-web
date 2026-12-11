@@ -1456,6 +1456,21 @@ fun GstScreen(state: AppState) {
                         label = { Text(if (inclusive) "Price (with GST) ₹" else "Price (without GST) ₹") },
                         singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    // Common bill amounts as one-tap chips, same pattern
+                    // as the Currency/EMI/SIP amount chips.
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("100" to "₹100", "500" to "₹500", "1000" to "₹1,000", "5000" to "₹5,000").forEach { (v, label) ->
+                            FilterChip(
+                                selected = amount == v,
+                                onClick = { amount = v },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF059669), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     if (result != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Base price  ₹${CalcFormat.money(result.base)}", fontSize = 15.sp, color = NavyText)
