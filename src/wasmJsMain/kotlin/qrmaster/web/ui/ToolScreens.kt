@@ -573,11 +573,11 @@ fun QrScanScreen(state: AppState) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(result!!)
-                                    state.toast("Copied to clipboard")
+                                    val ok = copyTextToClipboard(result!!)
+                                    state.toast(if (ok) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
-                            ) { Text("Copy", fontSize = 12.5.sp) }
+                            ) { Text("Copy text", fontSize = 12.5.sp) }
                             if (result!!.startsWith("http://") || result!!.startsWith("https://")) {
                                 OutlinedButton(
                                     onClick = { openExternal(result!!) },
