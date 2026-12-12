@@ -1714,6 +1714,21 @@ fun SiScreen(state: AppState) {
                         label = { Text("Amount ₹") },
                         singleLine = true, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    // Common udhaar amounts as one-tap chips, same pattern
+                    // as the GST/Currency/EMI/SIP amount chips.
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        listOf("10000" to "₹10,000", "50000" to "₹50,000", "100000" to "₹1,00,000", "500000" to "₹5,00,000").forEach { (v, label) ->
+                            FilterChip(
+                                selected = principal == v,
+                                onClick = { principal = v },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF0D9488), selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = rateText, onValueChange = { rateText = it },
