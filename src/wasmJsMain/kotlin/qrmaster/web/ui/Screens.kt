@@ -1947,6 +1947,14 @@ fun QrGeneratorScreen(state: AppState) {
                                             Text("Print", fontSize = 12.5.sp)
                                         }
                                     }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val ok = copyTextToClipboard(content)
+                                            state.toast(if (ok) "Copied to clipboard" else "Copy didn't work — please copy it manually")
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                                    ) { Text("Copy content", fontWeight = FontWeight.SemiBold) }
                                 }
                                 else -> {
                                     Text(
