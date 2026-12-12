@@ -382,6 +382,14 @@ fun BarcodeScreen(state: AppState) {
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
                             ) { Text("Download PNG", fontWeight = FontWeight.SemiBold) }
+                            OutlinedButton(
+                                onClick = {
+                                    copyTextToClipboard(enc.displayText)
+                                    state.toast("Copied to clipboard")
+                                },
+                                shape = RoundedCornerShape(11.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) { Text("Copy content", fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }

@@ -448,6 +448,13 @@ val WORD_SPEC = FileSpec(
     maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "Word document"
 )
 
+/** Excel to PDF rule: one .xlsx spreadsheet (old .xls is not supported). */
+val EXCEL_SPEC = FileSpec(
+    acceptAttr = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    tokens = listOf(".xlsx"),
+    maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "Excel file"
+)
+
 val OCR_SPEC = FileSpec(
     acceptAttr = "application/pdf,.pdf,image/*",
     tokens = listOf(".pdf", "application/pdf", "image/"),

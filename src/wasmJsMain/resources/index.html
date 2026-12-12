@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261211c" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261212a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -1644,6 +1644,442 @@ function qmProtectPdfBytes(inputBytes, password) {
         return { bytes: bytes, pages: pageCount, paragraphs: paraCount };
     }
 
+
+    // ── Excel to PDF ───────────────────────────────────────────────────
+    // Converts an Excel .xlsx into a real PDF in the browser: the file is
+    // unzipped with JSZip (already bundled), workbook / shared strings /
+    // styles / worksheet XML are parsed here, and every sheet is drawn as
+    // a table with pdf-lib's standard fonts so the text stays selectable.
+    // Cell text the standard fonts cannot encode (Hindi, ₹, emoji…) is
+    // drawn through a canvas strip instead, so it is never dropped.
+    // Original code — no converter library.
+    async function qmExcelToPdf(xlsxBytes) {
+        if (xlsxBytes.length > 2 && xlsxBytes[0] === 0xD0 && xlsxBytes[1] === 0xCF) {
+            throw new Error('This is an old .xls file, which is not supported. Please save it as .xlsx first, then try again.');
+        }
+        if (typeof JSZip === 'undefined') {
+            if (window.__qmLoadZipLib) window.__qmLoadZipLib();
+            for (var wi = 0; wi < 60 && typeof JSZip === 'undefined'; wi++) {
+                await new Promise(function (r) { setTimeout(r, 250); });
+            }
+            if (typeof JSZip === 'undefined') throw new Error('The Excel reader is still loading. Try again in a moment.');
+        }
+        var zip;
+        try { zip = await JSZip.loadAsync(xlsxBytes); }
+        catch (e) { throw new Error('This file could not be read as an Excel spreadsheet. Please choose a .xlsx file (old .xls files are not supported).'); }
+        var wbFile = zip.file('xl/workbook.xml');
+        if (!wbFile) throw new Error('This file could not be read as an Excel spreadsheet. Please choose a .xlsx file (old .xls files are not supported).');
+        var wbXml = await wbFile.async('string');
+
+        // Workbook relationships: rId -> worksheet path inside the zip.
+        var rels = {};
+        var relFile = zip.file('xl/_rels/workbook.xml.rels');
+        if (relFile) {
+            var relXml = await relFile.async('string');
+            var relRe = /<Relationship\b[^>]*>/g, relM;
+            while ((relM = relRe.exec(relXml))) {
+                var rid = qmXmlAttr(relM[0], 'Id'), rtarget = qmXmlAttr(relM[0], 'Target');
+                if (rid && rtarget) {
+                    rtarget = rtarget.replace(/^\//, '');
+                    if (rtarget.indexOf('xl/') !== 0) rtarget = 'xl/' + rtarget;
+                    rels[rid] = rtarget;
+                }
+            }
+        }
+        // Sheets in workbook order (hidden sheets are skipped).
+        var sheetDefs = [];
+        var shRe = /<sheet\b[^>]*>/g, shM;
+        while ((shM = shRe.exec(wbXml))) {
+            var sState = qmXmlAttr(shM[0], 'state') || 'visible';
+            if (sState !== 'visible') continue;
+            var sRid = qmXmlAttr(shM[0], 'r:id');
+            var sPath = (sRid && rels[sRid]) || ('xl/worksheets/sheet' + (sheetDefs.length + 1) + '.xml');
+            sheetDefs.push({ name: qmXmlAttr(shM[0], 'name') || ('Sheet ' + (sheetDefs.length + 1)), path: sPath });
+        }
+        if (!sheetDefs.length) throw new Error('This Excel file has no visible sheets to convert.');
+
+        // Shared strings: each <si> may hold several <t> runs.
+        var shared = [];
+        var ssFile = zip.file('xl/sharedStrings.xml');
+        if (ssFile) {
+            var ssXml = await ssFile.async('string');
+            var siRe = /<si>([\s\S]*?)<\/si>|<si\/>/g, siM;
+            while ((siM = siRe.exec(ssXml))) {
+                var txt = '', tRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g, tM;
+                while ((tM = tRe.exec(siM[1] || ''))) txt += qmXmlDecode(tM[1]);
+                shared.push(txt);
+            }
+        }
+        // Styles: custom number formats + the format each cell style uses.
+        var numFmts = {};
+        var xfFmtIds = [];
+        var stFile = zip.file('xl/styles.xml');
+        if (stFile) {
+            var stXml = await stFile.async('string');
+            var nfRe = /<numFmt\b[^>]*>/g, nfM;
+            while ((nfM = nfRe.exec(stXml))) {
+                var nfId = qmXmlAttr(nfM[0], 'numFmtId'), nfCode = qmXmlAttr(nfM[0], 'formatCode');
+                if (nfId !== null && nfCode !== null) numFmts[nfId] = nfCode;
+            }
+            var xfsM = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stXml);
+            if (xfsM) {
+                var xfRe = /<xf\b[^>]*>/g, xfM;
+                while ((xfM = xfRe.exec(xfsM[1]))) {
+                    xfFmtIds.push(parseInt(qmXmlAttr(xfM[0], 'numFmtId') || '0', 10));
+                }
+            }
+        }
+        var DATE_FMT_IDS = { 14: 1, 15: 1, 16: 1, 17: 1, 18: 1, 19: 1, 20: 1, 21: 1, 22: 1,
+            27: 1, 28: 1, 29: 1, 30: 1, 31: 1, 32: 1, 33: 1, 34: 1, 35: 1, 36: 1,
+            45: 1, 46: 1, 47: 1, 50: 1, 57: 1 };
+        function fmtKind(fmtId) {
+            if (fmtId === 9 || fmtId === 10) return 'percent';
+            if (DATE_FMT_IDS[fmtId]) return 'date';
+            var code = numFmts[String(fmtId)] || '';
+            if (!code) return 'general';
+            var bare = code.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '');
+            if (bare.indexOf('%') >= 0) return 'percent';
+            if (/(yyyy|yy|mmm|dd)/i.test(bare) || /(^|[^0#.,])d([^0#.,]|$)/i.test(bare) ||
+                /(^|[^0#.,])m{1,2}[\/\-]/i.test(bare) || /[\/\-]m{1,2}([^0#.,]|$)/i.test(bare)) return 'date';
+            if (code.indexOf('₹') >= 0 || /\bRs\.?\b/.test(code)) return 'rupee';
+            if (code.indexOf('$') >= 0) return 'dollar';
+            if (bare.indexOf('#,##') >= 0) return 'grouped';
+            return 'general';
+        }
+        function fmtDecimals(fmtId) {
+            var code = numFmts[String(fmtId)] || '';
+            var m = /\.([0#]+)/.exec(code);
+            if (m) return Math.min(6, m[1].length);
+            return fmtId === 10 ? 2 : 0;
+        }
+        function fmtNumber(v, fmtId) {
+            var kind = fmtKind(fmtId);
+            if (kind === 'date') {
+                // Excel serial date: days since 30 Dec 1899 (UTC).
+                var ms = Math.round((v - 25569) * 86400000);
+                var d = new Date(ms);
+                if (isNaN(d.getTime())) return String(v);
+                var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                var out = d.getUTCDate() + '-' + months[d.getUTCMonth()] + '-' + d.getUTCFullYear();
+                var frac = v - Math.floor(v);
+                if (frac > 0.0001) {
+                    var hh = d.getUTCHours(), mm = d.getUTCMinutes();
+                    var ap = hh >= 12 ? 'PM' : 'AM';
+                    hh = hh % 12; if (hh === 0) hh = 12;
+                    out += ' ' + hh + ':' + (mm < 10 ? '0' : '') + mm + ' ' + ap;
+                }
+                return out;
+            }
+            if (kind === 'percent') return (v * 100).toFixed(fmtDecimals(fmtId)) + '%';
+            if (kind === 'rupee' || kind === 'dollar' || kind === 'grouped') {
+                var dec = fmtDecimals(fmtId);
+                var grouped;
+                try {
+                    grouped = v.toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+                } catch (e) { grouped = v.toFixed(dec); }
+                return (kind === 'rupee' ? '₹' : kind === 'dollar' ? '$' : '') + grouped;
+            }
+            if (Math.abs(v - Math.round(v)) < 1e-9 && Math.abs(v) < 1e15) return String(Math.round(v));
+            return String(parseFloat(v.toFixed(10)));
+        }
+        function colIndex(ref) {
+            var m = /^([A-Z]+)/.exec(ref || '');
+            if (!m) return -1;
+            var n = 0;
+            for (var i = 0; i < m[1].length; i++) n = n * 26 + (m[1].charCodeAt(i) - 64);
+            return n - 1;
+        }
+
+        // Parse every sheet into rows of {text, align, span} cells.
+        var MAX_ROWS = 5000, MAX_COLS = 40;
+        var sheets = [], totalRows = 0;
+        for (var sdi = 0; sdi < sheetDefs.length; sdi++) {
+            var def = sheetDefs[sdi];
+            var sheetFile = zip.file(def.path);
+            if (!sheetFile) continue;
+            var xml = await sheetFile.async('string');
+            // Column widths declared in the sheet (<cols>), in Excel units.
+            var declaredW = {};
+            var colsM = /<cols>([\s\S]*?)<\/cols>/.exec(xml);
+            if (colsM) {
+                var colRe = /<col\b[^>]*>/g, colM;
+                while ((colM = colRe.exec(colsM[1]))) {
+                    var cMin = parseInt(qmXmlAttr(colM[0], 'min') || '0', 10);
+                    var cMax = parseInt(qmXmlAttr(colM[0], 'max') || '0', 10);
+                    var cW = parseFloat(qmXmlAttr(colM[0], 'width') || '');
+                    if (cMin > 0 && cMax >= cMin && cW > 0) {
+                        for (var ci0 = cMin - 1; ci0 < Math.min(cMax, MAX_COLS); ci0++) declaredW[ci0] = cW;
+                    }
+                }
+            }
+            // Merged ranges: top-left cell spans, the rest are covered.
+            var spans = {}, covered = {};
+            var mergeM = /<mergeCells\b[^>]*>([\s\S]*?)<\/mergeCells>/.exec(xml);
+            if (mergeM) {
+                var mcRe = /<mergeCell\b[^>]*ref="([A-Z]+\d+):([A-Z]+\d+)"/g, mcM;
+                while ((mcM = mcRe.exec(mergeM[1]))) {
+                    var c1 = colIndex(mcM[1]), r1 = parseInt(/\d+$/.exec(mcM[1])[0], 10) - 1;
+                    var c2 = colIndex(mcM[2]), r2 = parseInt(/\d+$/.exec(mcM[2])[0], 10) - 1;
+                    if (c1 >= 0 && c2 > c1) {
+                        spans[r1 + ':' + c1] = c2 - c1 + 1;
+                        for (var mc = c1 + 1; mc <= c2; mc++) covered[r1 + ':' + mc] = 1;
+                    }
+                    for (var mr = r1 + 1; mr <= r2; mr++) {
+                        for (var mc2 = c1; mc2 <= c2; mc2++) covered[mr + ':' + mc2] = 1;
+                    }
+                }
+            }
+            var rowsByIdx = {}, maxRow = -1, maxCol = -1;
+            var rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g, rowM;
+            while ((rowM = rowRe.exec(xml))) {
+                var rowTag = /^<row\b[^>]*>/.exec(rowM[0])[0];
+                var rIdx = parseInt(qmXmlAttr(rowTag, 'r') || '0', 10) - 1;
+                if (rIdx < 0) rIdx = maxRow + 1;
+                if (qmXmlAttr(rowTag, 'hidden') === '1') continue;
+                var cells = {};
+                var cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>|<c\b([^>]*)\/>/g, cellM;
+                var nextCol = 0;
+                while ((cellM = cellRe.exec(rowM[1] || ''))) {
+                    var attrs = cellM[1] !== undefined ? cellM[1] : (cellM[3] || '');
+                    var inner = cellM[2] || '';
+                    var ref = qmXmlAttr(attrs, 'r');
+                    var cIdx = ref ? colIndex(ref) : nextCol;
+                    if (cIdx < 0) cIdx = nextCol;
+                    nextCol = cIdx + 1;
+                    var cType = qmXmlAttr(attrs, 't') || 'n';
+                    var styleIdx = parseInt(qmXmlAttr(attrs, 's') || '-1', 10);
+                    var fmtId = (styleIdx >= 0 && styleIdx < xfFmtIds.length) ? xfFmtIds[styleIdx] : 0;
+                    var vM = /<v>([\s\S]*?)<\/v>/.exec(inner);
+                    var rawV = vM ? qmXmlDecode(vM[1]) : null;
+                    var text = '', align = 'left';
+                    if (cType === 's') {
+                        var si = parseInt(rawV || '-1', 10);
+                        text = (si >= 0 && si < shared.length) ? shared[si] : '';
+                    } else if (cType === 'inlineStr') {
+                        var itRe = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g, itM;
+                        while ((itM = itRe.exec(inner))) text += qmXmlDecode(itM[1]);
+                    } else if (cType === 'str' || cType === 'e') {
+                        text = rawV || '';
+                    } else if (cType === 'b') {
+                        text = (rawV === '1' || rawV === 'true') ? 'TRUE' : 'FALSE';
+                        align = 'center';
+                    } else if (rawV !== null && rawV !== '') {
+                        var num = parseFloat(rawV);
+                        if (!isNaN(num)) { text = fmtNumber(num, fmtId); align = 'right'; }
+                        else text = rawV;
+                    }
+                    text = text.replace(/\r\n/g, '\n');
+                    if (text.trim() !== '' || spans[rIdx + ':' + cIdx]) {
+                        cells[cIdx] = { text: text, align: align, span: spans[rIdx + ':' + cIdx] || 1 };
+                        if (cIdx > maxCol) maxCol = cIdx;
+                    }
+                }
+                if (Object.keys(cells).length) {
+                    rowsByIdx[rIdx] = cells;
+                    if (rIdx > maxRow) maxRow = rIdx;
+                }
+            }
+            if (maxRow < 0 || maxCol < 0) continue; // empty sheet: skip
+            if (maxCol + 1 > MAX_COLS) {
+                throw new Error('Sheet "' + def.name + '" has more than ' + MAX_COLS + ' columns, which is too wide to print as a PDF. Please split it into smaller sheets.');
+            }
+            var rowList = [];
+            for (var ri = 0; ri <= maxRow; ri++) {
+                var rc = rowsByIdx[ri] || {};
+                var rowCells = [];
+                for (var cj = 0; cj <= maxCol; cj++) {
+                    if (covered[ri + ':' + cj]) { rowCells.push(null); continue; }
+                    rowCells.push(rc[cj] || { text: '', align: 'left', span: 1 });
+                }
+                rowList.push(rowCells);
+            }
+            totalRows += rowList.length;
+            if (totalRows > MAX_ROWS) {
+                throw new Error('This spreadsheet has more than ' + MAX_ROWS + ' rows, which is too large to convert in one go. Please split it into smaller files.');
+            }
+            sheets.push({ name: def.name, rows: rowList, colCount: maxCol + 1, declaredW: declaredW });
+        }
+        if (!sheets.length) throw new Error('This Excel file appears to be empty — there is nothing to convert.');
+
+        // ── Draw with pdf-lib ──────────────────────────────────────────
+        var PDFDocument = PDFLib.PDFDocument;
+        var doc = await PDFDocument.create();
+        var fontN = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+        var fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+        var ink = PDFLib.rgb(0.09, 0.11, 0.16);
+        var borderCol = PDFLib.rgb(0.78, 0.81, 0.87);
+        var headBg = PDFLib.rgb(0.90, 0.94, 0.91);
+        var zebraBg = PDFLib.rgb(0.97, 0.98, 0.99);
+        var measureCanvas = null;
+        function measure(text, size, bold) {
+            if (qmWinAnsiOk(text)) return (bold ? fontB : fontN).widthOfTextAtSize(text, size);
+            if (typeof document === 'undefined') return text.length * size * 0.55;
+            if (!measureCanvas) measureCanvas = document.createElement('canvas').getContext('2d');
+            measureCanvas.font = (bold ? 'bold ' : '') + size + 'px Arial, sans-serif';
+            return measureCanvas.measureText(text).width;
+        }
+        // One line of cell text; Hindi / ₹ lines go through a canvas strip.
+        async function drawTextLine(page, text, x, baseline, size, bold) {
+            if (!text) return;
+            if (qmWinAnsiOk(text)) {
+                page.drawText(text, { x: x, y: baseline, size: size, font: bold ? fontB : fontN, color: ink });
+            } else if (typeof document !== 'undefined') {
+                var scale = 3, lineH = size * 1.3;
+                var cv = document.createElement('canvas');
+                cv.width = Math.max(2, Math.ceil((measure(text, size, bold) + 4) * scale));
+                cv.height = Math.ceil(lineH * scale);
+                var ctx = cv.getContext('2d');
+                ctx.textBaseline = 'alphabetic';
+                ctx.font = (bold ? 'bold ' : '') + (size * scale) + 'px Arial, sans-serif';
+                ctx.fillStyle = '#171c29';
+                ctx.fillText(text, 0, size * scale);
+                var png = await doc.embedPng(qmB64ToBytes(cv.toDataURL('image/png').split(',')[1]));
+                page.drawImage(png, { x: x, y: baseline - size * 0.3, width: cv.width / scale, height: lineH });
+            } else {
+                var safe = text.replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+                if (safe.trim()) page.drawText(safe, { x: x, y: baseline, size: size, font: bold ? fontB : fontN, color: ink });
+            }
+        }
+        function wrapCell(text, width, size, bold) {
+            var lines = [];
+            String(text).split('\n').forEach(function (para) {
+                var words = para.split(/\s+/).filter(function (w) { return w !== ''; });
+                if (!words.length) { lines.push(''); return; }
+                var cur = '';
+                words.forEach(function (word) {
+                    var trial = cur ? cur + ' ' + word : word;
+                    if (cur && measure(trial, size, bold) > width) { lines.push(cur); cur = word; }
+                    else cur = trial;
+                    while (measure(cur, size, bold) > width && cur.length > 1) {
+                        var take = cur.length;
+                        while (take > 1 && measure(cur.slice(0, take), size, bold) > width) take--;
+                        lines.push(cur.slice(0, take));
+                        cur = cur.slice(take);
+                    }
+                });
+                if (cur) lines.push(cur);
+            });
+            if (lines.length > 12) { lines = lines.slice(0, 12); lines[11] += '...'; }
+            return lines.length ? lines : [''];
+        }
+
+        var MAR = 36;
+        for (var shi = 0; shi < sheets.length; shi++) {
+            var sheet = sheets[shi];
+            // Natural column widths: declared sheet widths win, else the
+            // widest content (sampled), clamped to a printable range.
+            var natural = [];
+            for (var nc = 0; nc < sheet.colCount; nc++) {
+                if (sheet.declaredW[nc]) {
+                    natural.push(Math.max(34, Math.min(260, sheet.declaredW[nc] * 7 + 5)));
+                } else {
+                    var widest = 0;
+                    var sample = Math.min(sheet.rows.length, 200);
+                    for (var sr = 0; sr < sample; sr++) {
+                        var sc = sheet.rows[sr][nc];
+                        if (sc && sc.text) {
+                            sc.text.split('\n').forEach(function (ln) {
+                                widest = Math.max(widest, measure(ln, 10, sr === 0));
+                            });
+                        }
+                    }
+                    natural.push(Math.max(42, Math.min(220, widest + 12)));
+                }
+            }
+            var naturalSum = natural.reduce(function (a, b) { return a + b; }, 0);
+            var landscape = sheet.colCount >= 6 || naturalSum > 595.28 - MAR * 2;
+            var pageW = landscape ? 841.89 : 595.28;
+            var pageH = landscape ? 595.28 : 841.89;
+            var contentW = pageW - MAR * 2;
+            var scaleW = contentW / naturalSum;
+            var colW = natural.map(function (w) { return w * scaleW; });
+            var fontSize = sheet.colCount > 16 ? 7 : sheet.colCount > 10 ? 8 : sheet.colCount > 6 ? 9 : 10;
+            var lineH = fontSize * 1.35;
+            var padX = 4, padY = 3;
+
+            var page = null, cursorY = 0;
+            function startPage(withHeading) {
+                page = doc.addPage([pageW, pageH]);
+                cursorY = pageH - MAR;
+                return (async function () {
+                    if (withHeading && sheets.length > 1) {
+                        await drawTextLine(page, sheet.name, MAR, cursorY - 14, 14, true);
+                        cursorY -= 26;
+                    }
+                })();
+            }
+            // Pre-wrap every row once: lines per cell + row height.
+            var wrapped = sheet.rows.map(function (rowCells, rIdx2) {
+                var cellLines = [], maxLines = 1;
+                for (var cc = 0; cc < sheet.colCount; cc++) {
+                    var cell = rowCells[cc];
+                    if (!cell) { cellLines.push(null); continue; }
+                    var cw = 0;
+                    for (var sp = 0; sp < cell.span && cc + sp < sheet.colCount; sp++) cw += colW[cc + sp];
+                    var ls = wrapCell(cell.text, Math.max(16, cw - padX * 2), fontSize, rIdx2 === 0);
+                    cellLines.push(ls);
+                    maxLines = Math.max(maxLines, ls.length);
+                }
+                return { lines: cellLines, height: maxLines * lineH + padY * 2 };
+            });
+            async function drawRow(rIdx2) {
+                var rowCells = sheet.rows[rIdx2];
+                var h = wrapped[rIdx2].height;
+                var top = cursorY, bottom = cursorY - h;
+                var bg = rIdx2 === 0 ? headBg : (rIdx2 % 2 === 0 ? zebraBg : null);
+                if (bg) page.drawRectangle({ x: MAR, y: bottom, width: contentW, height: h, color: bg });
+                var x = MAR;
+                for (var cc = 0; cc < sheet.colCount; cc++) {
+                    var cell = rowCells[cc];
+                    if (!cell) { x += colW[cc]; continue; }
+                    var cw = 0;
+                    for (var sp = 0; sp < cell.span && cc + sp < sheet.colCount; sp++) cw += colW[cc + sp];
+                    var ls = wrapped[rIdx2].lines[cc] || [''];
+                    for (var li = 0; li < ls.length; li++) {
+                        var line = ls[li];
+                        if (!line) continue;
+                        var lw = measure(line, fontSize, rIdx2 === 0);
+                        var tx = x + padX;
+                        if (cell.align === 'right') tx = x + cw - padX - lw;
+                        else if (cell.align === 'center') tx = x + Math.max(padX, (cw - lw) / 2);
+                        await drawTextLine(page, line, tx, top - padY - fontSize - li * lineH, fontSize, rIdx2 === 0);
+                    }
+                    x += cw;
+                    cc += cell.span - 1;
+                }
+                // Grid: row outline + column separators.
+                page.drawRectangle({ x: MAR, y: bottom, width: contentW, height: h, borderColor: borderCol, borderWidth: 0.5 });
+                var gx = MAR;
+                for (var gc = 0; gc < sheet.colCount - 1; gc++) {
+                    gx += colW[gc];
+                    page.drawLine({ start: { x: gx, y: bottom }, end: { x: gx, y: top }, thickness: 0.5, color: borderCol });
+                }
+                cursorY = bottom;
+            }
+            await startPage(true);
+            for (var rdi = 0; rdi < sheet.rows.length; rdi++) {
+                var need = wrapped[rdi].height + (rdi > 0 ? 0 : 0);
+                if (cursorY - need < MAR && cursorY < pageH - MAR - 1) {
+                    await startPage(false);
+                    if (rdi > 0) await drawRow(0); // repeat header row
+                }
+                await drawRow(rdi);
+            }
+        }
+        // Page-number footer on every page.
+        var allPages = doc.getPages();
+        for (var pi = 0; pi < allPages.length; pi++) {
+            var pg = allPages[pi], psz = pg.getSize();
+            var label = 'Page ' + (pi + 1) + ' of ' + allPages.length;
+            pg.drawText(label, {
+                x: (psz.width - fontN.widthOfTextAtSize(label, 8)) / 2,
+                y: 20, size: 8, font: fontN, color: PDFLib.rgb(0.45, 0.48, 0.55)
+            });
+        }
+        var bytes = await doc.save();
+        return { bytes: bytes, pages: allPages.length, sheets: sheets.length, rows: totalRows };
+    }
+
     // ── PDF operations (pdf-lib / pdf.js) ────────────────────────────────
     window.__qmPdfOp = function (op, argsJson, key) {
         key = key || 'pdf';
@@ -2048,6 +2484,13 @@ function qmProtectPdfBytes(inputBytes, password) {
                     // a canvas strip so nothing is dropped).
                     var wres = await qmWordToPdf(qmB64ToBytes(args.docx));
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(wres.bytes), pages: wres.pages, paragraphs: wres.paragraphs });
+                } else if (op === 'excelToPdf') {
+                    // Excel to PDF: qmExcelToPdf unzips the .xlsx, parses
+                    // its sheets and draws each one as a table with
+                    // pdf-lib (selectable text; Hindi/₹ cells go through
+                    // a canvas strip so nothing is dropped).
+                    var xres = await qmExcelToPdf(qmB64ToBytes(args.xlsx));
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(xres.bytes), pages: xres.pages, sheets: xres.sheets, rows: xres.rows });
                 } else if (op === 'pdfToText') {
                     // PDF to Text: same pdf.js text extraction as PDF to
                     // Word, but the output is a plain .txt file — one
@@ -5946,7 +6389,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261211c"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261212a"></script>
 </head>
 <body>
 <div id="qm-app"></div>
