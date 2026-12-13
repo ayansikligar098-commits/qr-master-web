@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261212d" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261213a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -1645,6 +1645,386 @@ function qmProtectPdfBytes(inputBytes, password) {
     }
 
 
+    // ── PowerPoint to PDF ──────────────────────────────────────────────
+    // Converts a PowerPoint .pptx into a real PDF in the browser: the
+    // file is unzipped with JSZip (already bundled), presentation /
+    // slide XML is parsed here, and every slide is drawn as one PDF
+    // page at the slide's own size with pdf-lib's standard fonts so
+    // the text stays selectable. Titles, bullet levels, run sizes,
+    // bold/italic, colours, tables and pictures are kept; text the
+    // standard fonts cannot encode (Hindi, ₹, emoji…) is drawn
+    // through a canvas strip instead, so it is never dropped.
+    // Original code — no converter library.
+    async function qmPptxToPdf(pptxBytes) {
+        if (pptxBytes.length > 2 && pptxBytes[0] === 0xD0 && pptxBytes[1] === 0xCF) {
+            throw new Error('This is an old .ppt file, which is not supported. Please save it as .pptx first, then try again.');
+        }
+        if (typeof JSZip === 'undefined') {
+            if (window.__qmLoadZipLib) window.__qmLoadZipLib();
+            for (var wi = 0; wi < 60 && typeof JSZip === 'undefined'; wi++) {
+                await new Promise(function (r) { setTimeout(r, 250); });
+            }
+            if (typeof JSZip === 'undefined') throw new Error('The PowerPoint reader is still loading. Try again in a moment.');
+        }
+        var zip;
+        try { zip = await JSZip.loadAsync(pptxBytes); }
+        catch (e) { throw new Error('This file could not be read as a PowerPoint presentation. Please choose a .pptx file (old .ppt files are not supported).'); }
+        var presFile = zip.file('ppt/presentation.xml');
+        if (!presFile) throw new Error('This file could not be read as a PowerPoint presentation. Please choose a .pptx file (old .ppt files are not supported).');
+        var presXml = await presFile.async('string');
+
+        // Slide size (EMU -> pt: 12700 EMU per point).
+        var pageW = 960, pageH = 540;
+        var szM = /<p:sldSz\b[^>]*>/.exec(presXml);
+        if (szM) {
+            var cx = parseFloat(qmXmlAttr(szM[0], 'cx') || '0');
+            var cy = parseFloat(qmXmlAttr(szM[0], 'cy') || '0');
+            if (cx > 0 && cy > 0) { pageW = cx / 12700; pageH = cy / 12700; }
+        }
+        // Presentation relationships: rId -> slide path.
+        function parseRels(relXml, baseDir) {
+            var rels = {};
+            var relRe = /<Relationship\b[^>]*>/g, relM;
+            while ((relM = relRe.exec(relXml || ''))) {
+                var rid = qmXmlAttr(relM[0], 'Id'), target = qmXmlAttr(relM[0], 'Target');
+                if (!rid || !target || /^https?:/i.test(target)) continue;
+                target = target.replace(/^\//, '');
+                if (target.indexOf('../') === 0) target = 'ppt/' + target.substring(3);
+                else if (target.indexOf('ppt/') !== 0) target = baseDir + target;
+                rels[rid] = target;
+            }
+            return rels;
+        }
+        var presRels = {};
+        var prFile = zip.file('ppt/_rels/presentation.xml.rels');
+        if (prFile) presRels = parseRels(await prFile.async('string'), 'ppt/');
+        // Slides in presentation order (hidden slides are skipped).
+        var slidePaths = [];
+        var sldRe = /<p:sldId\b[^>]*>/g, sldM;
+        while ((sldM = sldRe.exec(presXml))) {
+            if (qmXmlAttr(sldM[0], 'show') === '0') continue;
+            var sRid = qmXmlAttr(sldM[0], 'r:id');
+            if (sRid && presRels[sRid]) slidePaths.push(presRels[sRid]);
+        }
+        if (!slidePaths.length) {
+            // Fallback: slide1.xml, slide2.xml, … in numeric order.
+            Object.keys(zip.files).forEach(function (name) {
+                if (/^ppt\/slides\/slide\d+\.xml$/.test(name)) slidePaths.push(name);
+            });
+            slidePaths.sort(function (a, b) {
+                return parseInt(/slide(\d+)/.exec(a)[1], 10) - parseInt(/slide(\d+)/.exec(b)[1], 10);
+            });
+        }
+        if (!slidePaths.length) throw new Error('This PowerPoint file has no slides to convert.');
+        if (slidePaths.length > 200) throw new Error('This presentation has more than 200 slides, which is too large to convert in one go. Please split it into smaller files.');
+
+        function emuPt(v) { var n = parseFloat(v || '0'); return isNaN(n) ? 0 : n / 12700; }
+        function shapeBox(xml) {
+            var off = /<a:off\b[^>]*>/.exec(xml), ext = /<a:ext\b[^>]*>/.exec(xml);
+            if (!off || !ext) return null;
+            var w = emuPt(qmXmlAttr(ext[0], 'cx')), h = emuPt(qmXmlAttr(ext[0], 'cy'));
+            if (w <= 0 || h <= 0) return null;
+            return { x: emuPt(qmXmlAttr(off[0], 'x')), y: emuPt(qmXmlAttr(off[0], 'y')), w: w, h: h };
+        }
+        function runColor(rPr) {
+            var m = /<a:solidFill>[\s\S]*?<a:srgbClr\b[^>]*>/.exec(rPr || '');
+            return m ? qmXmlAttr(m[0], 'val') : null;
+        }
+        // One <a:p> -> {runs:[{text,size,bold,italic,color}], level, align}
+        function parsePara(pXml, isTitle) {
+            var pPr = (/<a:pPr\b[^>]*>[\s\S]*?<\/a:pPr>|<a:pPr\b[^>]*\/>/.exec(pXml) || [''])[0];
+            var level = parseInt(qmXmlAttr(pPr, 'lvl') || '0', 10) || 0;
+            var algn = qmXmlAttr(pPr, 'algn') || '';
+            var defSize = isTitle ? 32 : Math.max(14, 24 - level * 4);
+            var runs = [];
+            var rRe = /<a:r>([\s\S]*?)<\/a:r>|<a:fld\b[^>]*>([\s\S]*?)<\/a:fld>|<a:br\s*\/>/g, rM;
+            while ((rM = rRe.exec(pXml))) {
+                if (rM[1] === undefined && rM[2] === undefined) {
+                    runs.push({ text: '\n', size: defSize, bold: isTitle, italic: false, color: null });
+                    continue;
+                }
+                var body = rM[1] !== undefined ? rM[1] : rM[2];
+                var tM = /<a:t>([\s\S]*?)<\/a:t>/.exec(body);
+                if (!tM) continue;
+                var rPr = (/<a:rPr\b[^>]*>[\s\S]*?<\/a:rPr>|<a:rPr\b[^>]*\/>/.exec(body) || [''])[0];
+                var sz = parseFloat(qmXmlAttr(rPr, 'sz') || '0');
+                runs.push({
+                    text: qmXmlDecode(tM[1]),
+                    size: sz > 0 ? Math.max(8, Math.min(96, sz / 100)) : defSize,
+                    bold: isTitle || qmXmlAttr(rPr, 'b') === '1',
+                    italic: qmXmlAttr(rPr, 'i') === '1',
+                    color: runColor(rPr)
+                });
+            }
+            var text = runs.map(function (r) { return r.text; }).join('');
+            return { runs: runs, level: level, align: algn, empty: text.trim() === '' };
+        }
+        function parseTextBody(bodyXml, isTitle) {
+            var paras = [];
+            var pRe = /<a:p>([\s\S]*?)<\/a:p>|<a:p\s*\/>/g, pM;
+            while ((pM = pRe.exec(bodyXml))) {
+                if (pM[1] === undefined) continue;
+                var para = parsePara(pM[1], isTitle);
+                if (!para.empty) paras.push(para);
+            }
+            return paras;
+        }
+
+        // Parse every slide into positioned text boxes, tables, pictures.
+        var slides = [], totalParas = 0;
+        for (var si = 0; si < slidePaths.length; si++) {
+            var sFile = zip.file(slidePaths[si]);
+            if (!sFile) continue;
+            var xml = await sFile.async('string');
+            if (/<p:cSld\b[^>]*show="0"/.test(xml)) continue;
+            var slideRels = {};
+            var relPath = slidePaths[si].replace(/^(.*\/)([^\/]+)$/, '$1_rels/$2.rels');
+            var srFile = zip.file(relPath);
+            if (srFile) slideRels = parseRels(await srFile.async('string'), 'ppt/slides/');
+            var bg = null;
+            var bgM = /<p:bg>[\s\S]*?<a:solidFill>[\s\S]*?<a:srgbClr\b[^>]*>/.exec(xml);
+            if (bgM) bg = qmXmlAttr(bgM[0], 'val');
+            var items = [];
+            // Pictures first (text draws over them, as on the slide).
+            var picRe = /<p:pic>([\s\S]*?)<\/p:pic>/g, picM;
+            while ((picM = picRe.exec(xml))) {
+                var blip = /<a:blip\b[^>]*>/.exec(picM[1]);
+                var embed = blip ? qmXmlAttr(blip[0], 'r:embed') : null;
+                if (embed && slideRels[embed]) {
+                    items.push({ kind: 'pic', path: slideRels[embed], box: shapeBox(picM[1]) });
+                }
+            }
+            // Text shapes (incl. placeholders); graphic frames hold tables.
+            var spRe = /<p:sp>([\s\S]*?)<\/p:sp>/g, spM;
+            while ((spM = spRe.exec(xml))) {
+                var ph = /<p:ph\b[^>]*>/.exec(spM[1]);
+                var phType = ph ? (qmXmlAttr(ph[0], 'type') || '') : '';
+                if (phType === 'sldNum' || phType === 'dt' || phType === 'ftr') continue;
+                var isTitle = phType === 'title' || phType === 'ctrTitle' || phType === 'subTitle';
+                var txBody = (/<p:txBody>([\s\S]*?)<\/p:txBody>/.exec(spM[1]) || [])[1];
+                if (!txBody) continue;
+                var paras = parseTextBody(txBody, isTitle);
+                if (!paras.length) continue;
+                totalParas += paras.length;
+                items.push({ kind: 'text', paras: paras, isTitle: isTitle, box: shapeBox(spM[1]) });
+            }
+            var gfRe = /<p:graphicFrame>([\s\S]*?)<\/p:graphicFrame>/g, gfM;
+            while ((gfM = gfRe.exec(xml))) {
+                var tbl = (/<a:tbl>([\s\S]*?)<\/a:tbl>/.exec(gfM[1]) || [])[1];
+                if (!tbl) continue;
+                var rows = [];
+                var trRe = /<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g, trM;
+                while ((trM = trRe.exec(tbl))) {
+                    var cells = [];
+                    var tcRe = /<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/g, tcM;
+                    while ((tcM = tcRe.exec(trM[1]))) {
+                        var cParas = parseTextBody(tcM[1], false);
+                        cells.push(cParas.map(function (p) {
+                            return p.runs.map(function (r) { return r.text; }).join('');
+                        }).join(' '));
+                    }
+                    if (cells.length) rows.push(cells);
+                }
+                if (rows.length) { totalParas += rows.length; items.push({ kind: 'table', rows: rows, box: shapeBox(gfM[1]) }); }
+            }
+            slides.push({ bg: bg, items: items });
+        }
+        if (!slides.length) throw new Error('This PowerPoint file has no slides to convert.');
+        var hasContent = slides.some(function (s) { return s.items.length > 0; });
+        if (!hasContent) throw new Error('These slides appear to be empty — there is nothing to convert.');
+
+        // ── Draw with pdf-lib ──────────────────────────────────────────
+        var doc = await PDFLib.PDFDocument.create();
+        var fonts = {
+            n: await doc.embedFont(PDFLib.StandardFonts.Helvetica),
+            b: await doc.embedFont(PDFLib.StandardFonts.HelveticaBold),
+            i: await doc.embedFont(PDFLib.StandardFonts.HelveticaOblique),
+            bi: await doc.embedFont(PDFLib.StandardFonts.HelveticaBoldOblique)
+        };
+        function fontOf(r) { return fonts[(r.bold ? 'b' : '') + (r.italic ? 'i' : '') || 'n']; }
+        function hexColor(hex) {
+            if (!hex) return PDFLib.rgb(0.09, 0.11, 0.16);
+            var n = parseInt(hex, 16);
+            if (isNaN(n)) return PDFLib.rgb(0.09, 0.11, 0.16);
+            return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+        }
+        var measureCanvas = null;
+        function measure(text, r) {
+            if (qmWinAnsiOk(text)) return fontOf(r).widthOfTextAtSize(text, r.size);
+            if (typeof document === 'undefined') return text.length * r.size * 0.55;
+            if (!measureCanvas) measureCanvas = document.createElement('canvas').getContext('2d');
+            measureCanvas.font = (r.italic ? 'italic ' : '') + (r.bold ? 'bold ' : '') + r.size + 'px Arial, sans-serif';
+            return measureCanvas.measureText(text).width;
+        }
+        // Wrap one paragraph into lines of {text, run} pieces.
+        function wrapPara(para, width, scale) {
+            var pieces = [];
+            if (!para.isTitle && para.level >= 0 && para.bullet) {
+                pieces.push({ text: '•  ', run: { size: para.runs[0].size * scale, bold: false, italic: false, color: null } });
+            }
+            para.runs.forEach(function (r) {
+                var run = { size: r.size * scale, bold: r.bold, italic: r.italic, color: r.color };
+                r.text.split('\n').forEach(function (part, pi) {
+                    if (pi > 0) pieces.push({ text: '\n', run: run });
+                    part.split(/(\s+)/).forEach(function (tok) {
+                        if (tok) pieces.push({ text: /^\s+$/.test(tok) ? ' ' : tok, run: run });
+                    });
+                });
+            });
+            var lines = [], cur = [], curW = 0;
+            pieces.forEach(function (p) {
+                if (p.text === '\n') { lines.push(cur); cur = []; curW = 0; return; }
+                var w = measure(p.text, p.run);
+                if (cur.length && curW + w > width && p.text !== ' ') {
+                    lines.push(cur); cur = []; curW = 0;
+                    if (p.text === ' ') return;
+                }
+                if (cur.length === 0 && p.text === ' ') return;
+                cur.push(p); curW += w;
+            });
+            if (cur.length) lines.push(cur);
+            return lines.length ? lines : [[]];
+        }
+        async function drawLine(page, pieces, x, topY, width, align) {
+            var maxSize = 0, lineW = 0;
+            pieces.forEach(function (p) { maxSize = Math.max(maxSize, p.run.size); lineW += measure(p.text, p.run); });
+            if (!maxSize) return 0;
+            var lineH = maxSize * 1.25;
+            var startX = x;
+            if (align === 'ctr') startX = x + Math.max(0, (width - lineW) / 2);
+            else if (align === 'r') startX = x + Math.max(0, width - lineW);
+            var baseline = topY - maxSize;
+            var lineText = pieces.map(function (p) { return p.text; }).join('');
+            if (qmWinAnsiOk(lineText)) {
+                var cx = startX;
+                pieces.forEach(function (p) {
+                    if (p.text.trim()) {
+                        page.drawText(p.text, { x: cx, y: baseline, size: p.run.size, font: fontOf(p.run), color: hexColor(p.run.color) });
+                    }
+                    cx += measure(p.text, p.run);
+                });
+            } else if (typeof document !== 'undefined') {
+                var scale = 3;
+                var cv = document.createElement('canvas');
+                cv.width = Math.max(2, Math.ceil((lineW + 4) * scale));
+                cv.height = Math.ceil(lineH * scale);
+                var ctx = cv.getContext('2d');
+                ctx.textBaseline = 'alphabetic';
+                var px = 0;
+                pieces.forEach(function (p) {
+                    if (p.text.trim()) {
+                        ctx.font = (p.run.italic ? 'italic ' : '') + (p.run.bold ? 'bold ' : '') + (p.run.size * scale) + 'px Arial, sans-serif';
+                        ctx.fillStyle = p.run.color ? '#' + p.run.color : '#171c29';
+                        ctx.fillText(p.text, px * scale, maxSize * scale);
+                    }
+                    px += measure(p.text, p.run);
+                });
+                var png = await doc.embedPng(qmB64ToBytes(cv.toDataURL('image/png').split(',')[1]));
+                page.drawImage(png, { x: startX, y: topY - lineH, width: cv.width / scale, height: lineH });
+            } else {
+                var safe = lineText.replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+                if (safe.trim()) page.drawText(safe, { x: startX, y: baseline, size: maxSize, font: fonts.n, color: hexColor(null) });
+            }
+            return lineH;
+        }
+
+        for (var idx = 0; idx < slides.length; idx++) {
+            var slide = slides[idx];
+            var page = doc.addPage([pageW, pageH]);
+            if (slide.bg) {
+                page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: hexColor(slide.bg) });
+            }
+            var flowY = pageH - 36;
+            for (var ii = 0; ii < slide.items.length; ii++) {
+                var item = slide.items[ii];
+                if (item.kind === 'pic') {
+                    var picFile = zip.file(item.path);
+                    if (!picFile) continue;
+                    try {
+                        var picBytes = await picFile.async('uint8array');
+                        var img = null;
+                        if (picBytes[0] === 0x89 && picBytes[1] === 0x50) img = await doc.embedPng(picBytes);
+                        else if (picBytes[0] === 0xFF && picBytes[1] === 0xD8) img = await doc.embedJpg(picBytes);
+                        if (img) {
+                            var box = item.box || { x: 36, y: pageH - flowY, w: pageW - 72, h: 240 };
+                            var fit = Math.min(box.w / img.width, box.h / img.height, 1);
+                            var dw = img.width * fit, dh = img.height * fit;
+                            page.drawImage(img, {
+                                x: box.x + (box.w - dw) / 2,
+                                y: pageH - box.y - box.h + (box.h - dh) / 2,
+                                width: dw, height: dh
+                            });
+                            if (!item.box) flowY -= dh + 12;
+                        }
+                    } catch (e) { /* unsupported picture type: skip it */ }
+                } else if (item.kind === 'table') {
+                    var tBox = item.box || { x: 36, y: pageH - flowY, w: pageW - 72, h: 300 };
+                    var cols = 0;
+                    item.rows.forEach(function (r) { cols = Math.max(cols, r.length); });
+                    var colW = tBox.w / Math.max(1, cols);
+                    var rowH = Math.min(36, Math.max(20, tBox.h / item.rows.length));
+                    var ty = pageH - tBox.y;
+                    for (var ri = 0; ri < item.rows.length; ri++) {
+                        var row = item.rows[ri];
+                        if (ri === 0) {
+                            page.drawRectangle({ x: tBox.x, y: ty - rowH, width: tBox.w, height: rowH, color: PDFLib.rgb(0.93, 0.95, 0.99) });
+                        }
+                        for (var ci = 0; ci < row.length; ci++) {
+                            var cellPara = { runs: [{ text: row[ci], size: 13, bold: ri === 0, italic: false, color: null }], level: 0, align: '', bullet: false };
+                            var cellLines = wrapPara(cellPara, colW - 12, 1);
+                            await drawLine(page, cellLines[0], tBox.x + ci * colW + 6, ty - 4, colW - 12, '');
+                        }
+                        page.drawLine({ start: { x: tBox.x, y: ty - rowH }, end: { x: tBox.x + tBox.w, y: ty - rowH }, thickness: 0.6, color: PDFLib.rgb(0.8, 0.84, 0.9) });
+                        ty -= rowH;
+                    }
+                    if (!item.box) flowY = ty - 12;
+                } else {
+                    var box2 = item.box || { x: 48, y: pageH - flowY, w: pageW - 96, h: Math.max(60, flowY - 36) };
+                    // Shrink the whole box's text until it fits its height.
+                    var scale = 1, laid = null, totalH = 0;
+                    for (var attempt = 0; attempt < 6; attempt++) {
+                        laid = []; totalH = 0;
+                        item.paras.forEach(function (para) {
+                            para.isTitle = item.isTitle;
+                            para.bullet = !item.isTitle;
+                            var indent = para.level * 22 * scale;
+                            var lines = wrapPara(para, Math.max(60, box2.w - indent), scale);
+                            var h = 0;
+                            lines.forEach(function (ln) {
+                                var ms = 0;
+                                ln.forEach(function (p) { ms = Math.max(ms, p.run.size); });
+                                h += Math.max(10, ms * 1.25);
+                            });
+                            laid.push({ para: para, lines: lines, indent: indent, h: h + 4 * scale });
+                            totalH += h + 4 * scale;
+                        });
+                        if (totalH <= box2.h || scale <= 0.45) break;
+                        scale *= Math.max(0.45, Math.min(0.9, box2.h / totalH));
+                    }
+                    var cursorTop = pageH - box2.y;
+                    for (var li = 0; li < laid.length; li++) {
+                        var entry = laid[li];
+                        for (var lj = 0; lj < entry.lines.length; lj++) {
+                            var used = await drawLine(page, entry.lines[lj],
+                                box2.x + entry.indent, cursorTop,
+                                Math.max(60, box2.w - entry.indent), entry.para.align);
+                            cursorTop -= Math.max(10, used);
+                        }
+                        cursorTop -= 4 * scale;
+                    }
+                    if (!item.box) flowY = cursorTop - 8;
+                }
+            }
+            // Slide number footer.
+            var foot = 'Slide ' + (idx + 1) + ' of ' + slides.length;
+            var footW = fonts.n.widthOfTextAtSize(foot, 9);
+            page.drawText(foot, { x: pageW - footW - 24, y: 16, size: 9, font: fonts.n, color: PDFLib.rgb(0.45, 0.5, 0.6) });
+        }
+        var bytes = await doc.save();
+        return { bytes: bytes, pages: slides.length, slides: slides.length, paragraphs: totalParas };
+    }
+
+
     // ── Excel to PDF ───────────────────────────────────────────────────
     // Converts an Excel .xlsx into a real PDF in the browser: the file is
     // unzipped with JSZip (already bundled), workbook / shared strings /
@@ -2491,6 +2871,13 @@ function qmProtectPdfBytes(inputBytes, password) {
                     // a canvas strip so nothing is dropped).
                     var xres = await qmExcelToPdf(qmB64ToBytes(args.xlsx));
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(xres.bytes), pages: xres.pages, sheets: xres.sheets, rows: xres.rows });
+                } else if (op === 'pptxToPdf') {
+                    // PowerPoint to PDF: qmPptxToPdf unzips the .pptx,
+                    // parses its slides and draws one PDF page per slide
+                    // with pdf-lib (selectable text; Hindi/₹ lines go
+                    // through a canvas strip so nothing is dropped).
+                    var pres2 = await qmPptxToPdf(qmB64ToBytes(args.pptx));
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(pres2.bytes), pages: pres2.pages, slides: pres2.slides, paragraphs: pres2.paragraphs });
                 } else if (op === 'pdfToText') {
                     // PDF to Text: same pdf.js text extraction as PDF to
                     // Word, but the output is a plain .txt file — one
@@ -6389,7 +6776,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261212d"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261213a"></script>
 </head>
 <body>
 <div id="qm-app"></div>

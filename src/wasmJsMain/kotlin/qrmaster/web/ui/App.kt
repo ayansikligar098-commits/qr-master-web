@@ -278,6 +278,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "PDF to PowerPoint" -> "pdf-to-powerpoint"
         "Word to PDF" -> "word-to-pdf"
         "Excel to PDF" -> "excel-to-pdf"
+        "PowerPoint to PDF" -> "powerpoint-to-pdf"
         "Crop PDF" -> "crop-pdf"
         "PDF to Text" -> "pdf-to-text"
         "Unlock PDF" -> "unlock-pdf"
@@ -387,6 +388,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "pdf-to-powerpoint" -> "PDF to PowerPoint | Free Online Tool | Kitnook" to "Convert a PDF into editable PowerPoint slides: free online tool."
     "word-to-pdf" -> "Word to PDF | Free Online Tool | Kitnook" to "Convert a Word document into a PDF, ready to upload or print: free online tool. Files stay on your device."
     "excel-to-pdf" -> "Excel to PDF | Free Online Tool | Kitnook" to "Convert an Excel spreadsheet into a PDF, ready to upload or print: free online tool. Files stay on your device."
+    "powerpoint-to-pdf" -> "PowerPoint to PDF | Free Online Tool | Kitnook" to "Convert a PowerPoint presentation into a PDF, ready to upload or print: free online tool. Files stay on your device."
     "crop-pdf" -> "Crop PDF | Free Online Tool | Kitnook" to "Trim white margins off PDF pages before printing: free online tool."
     "images-to-pdf" -> "Image to PDF | Free Online Tool | Kitnook" to "Turn photos into a single PDF: free online tool. Files stay on your device."
     "scanner" -> "Document Scanner | Free Online Tool | Kitnook" to "Scan documents with your camera and save clean PDFs: free online scanner."
@@ -463,6 +465,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "pdf-to-powerpoint" -> state.openPdf("PDF to PowerPoint")
         "word-to-pdf" -> state.openPdf("Word to PDF")
         "excel-to-pdf" -> state.openPdf("Excel to PDF")
+        "powerpoint-to-pdf" -> state.openPdf("PowerPoint to PDF")
         "crop-pdf" -> state.openPdf("Crop PDF")
         "pdf-to-text" -> state.openPdf("PDF to Text")
         "scan-to-text" -> state.openPdf("Scan to Text")

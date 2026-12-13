@@ -455,6 +455,13 @@ val EXCEL_SPEC = FileSpec(
     maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "Excel file"
 )
 
+/** PowerPoint to PDF rule: one .pptx deck (old .ppt is not supported). */
+val PPTX_SPEC = FileSpec(
+    acceptAttr = ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    tokens = listOf(".pptx"),
+    maxBytes = 25L * 1024 * 1024, maxCount = 1, kindLabel = "PowerPoint file"
+)
+
 val OCR_SPEC = FileSpec(
     acceptAttr = "application/pdf,.pdf,image/*",
     tokens = listOf(".pdf", "application/pdf", "image/"),

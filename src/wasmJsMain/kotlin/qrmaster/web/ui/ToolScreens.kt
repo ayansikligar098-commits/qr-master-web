@@ -384,8 +384,8 @@ fun BarcodeScreen(state: AppState) {
                             ) { Text("Download PNG", fontWeight = FontWeight.SemiBold) }
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(enc.displayText)
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard(enc.displayText)
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(11.dp),
                                 modifier = Modifier.fillMaxWidth().height(44.dp)
@@ -507,8 +507,8 @@ fun SipScreen(state: AppState) {
                             Row {
                                 OutlinedButton(
                                     onClick = {
-                                        copyTextToClipboard(resultLine!!)
-                                        state.toast("Copied to clipboard")
+                                        val okCopy = copyTextToClipboard(resultLine!!)
+                                        state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -733,8 +733,8 @@ fun AgeCalcScreen(state: AppState) {
                         Row {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(AgeLogic.shareText(usedDob!!, usedTgt!!, det))
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard(AgeLogic.shareText(usedDob!!, usedTgt!!, det))
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -940,8 +940,8 @@ fun BmiScreen(state: AppState) {
                         Row {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard("BMI ${BmiLogic.display(bmi)} — ${cat.label}")
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard("BMI ${BmiLogic.display(bmi)} — ${cat.label}")
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1016,8 +1016,8 @@ fun UnitScreen(state: AppState) {
                         Row {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(resultText)
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard(resultText)
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1195,8 +1195,8 @@ fun CurrencyScreen(state: AppState) {
                                 Row {
                                     OutlinedButton(
                                         onClick = {
-                                            copyTextToClipboard(resultText)
-                                            state.toast("Copied to clipboard")
+                                            val okCopy = copyTextToClipboard(resultText)
+                                            state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                         },
                                         shape = RoundedCornerShape(10.dp)
                                     ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1300,8 +1300,8 @@ fun PercentScreen(state: AppState) {
                         Row {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(heroResult)
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard(heroResult)
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1367,8 +1367,8 @@ fun PercentScreen(state: AppState) {
                         Row {
                             OutlinedButton(
                                 onClick = {
-                                    copyTextToClipboard(extraResult)
-                                    state.toast("Copied to clipboard")
+                                    val okCopy = copyTextToClipboard(extraResult)
+                                    state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1488,8 +1488,8 @@ fun GstScreen(state: AppState) {
                             Row {
                                 OutlinedButton(
                                     onClick = {
-                                        copyTextToClipboard(resultLine!!)
-                                        state.toast("Copied to clipboard")
+                                        val okCopy = copyTextToClipboard(resultLine!!)
+                                        state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1617,8 +1617,8 @@ fun EmiScreen(state: AppState) {
                             Row {
                                 OutlinedButton(
                                     onClick = {
-                                        copyTextToClipboard(resultLine!!)
-                                        state.toast("Copied to clipboard")
+                                        val okCopy = copyTextToClipboard(resultLine!!)
+                                        state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Copy result", fontSize = 12.5.sp) }
@@ -1764,8 +1764,8 @@ fun SiScreen(state: AppState) {
                             Row {
                                 OutlinedButton(
                                     onClick = {
-                                        copyTextToClipboard(resultLine!!)
-                                        state.toast("Copied to clipboard")
+                                        val okCopy = copyTextToClipboard(resultLine!!)
+                                        state.toast(if (okCopy) "Copied to clipboard" else "Copy didn't work — long-press the text to copy it")
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Copy result", fontSize = 12.5.sp) }

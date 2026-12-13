@@ -1371,6 +1371,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF to PowerPoint", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PDF into editable slides — one slide per page") { it.openPdf("PDF to PowerPoint") },
         ToolCardDef("Word to PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF2B579A), desc = "Turn a Word document into a PDF — ready to upload or print") { it.openPdf("Word to PDF") },
         ToolCardDef("Excel to PDF", "", "PDF Tools", IconKind.Grid, Color(0xFF217346), desc = "Turn an Excel spreadsheet into a PDF — ready to upload or print") { it.openPdf("Excel to PDF") },
+        ToolCardDef("PowerPoint to PDF", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PowerPoint presentation into a PDF — ready to upload or print") { it.openPdf("PowerPoint to PDF") },
         ToolCardDef("Crop PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF0E7490), desc = "Trim white margins off PDF pages before printing") { it.openPdf("Crop PDF") },
         ToolCardDef("Scan to Text", "", "PDF Tools", IconKind.Scan, Color(0xFF0F766E), desc = "Read printed text from a scanned PDF or photo — no retyping") { it.openPdf("Scan to Text") },
         ToolCardDef("Unlock PDF", "", "PDF Tools", IconKind.Lock, Color(0xFFB45309), desc = "Remove the password from a PDF you can open") { it.openPdf("Unlock PDF") },
@@ -2230,7 +2231,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2277,7 +2278,8 @@ fun PdfConverterScreen(state: AppState) {
     val toolSpec = if (selectedTool == "Images to PDF") IMAGE_SPEC
         else if (selectedTool == "Scan to Text") OCR_SPEC
         else if (selectedTool == "Word to PDF") WORD_SPEC
-        else if (selectedTool == "Excel to PDF") EXCEL_SPEC else PDF_SPEC
+        else if (selectedTool == "Excel to PDF") EXCEL_SPEC
+        else if (selectedTool == "PowerPoint to PDF") PPTX_SPEC else PDF_SPEC
     val multi = selectedTool == "Merge PDF" || selectedTool == "Images to PDF"
 
     fun runOp(op: String, args: String, onOk: (JsonObject) -> Unit) {
@@ -2314,7 +2316,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(files.firstOrNull()?.id, selectedTool) {
         pageCount = null
         pdfLocked = false
-        if (selectedTool != "Images to PDF" && selectedTool != "Word to PDF" && selectedTool != "Excel to PDF" && files.isNotEmpty()) loadFirstPdfCount()
+        if (selectedTool != "Images to PDF" && selectedTool != "Word to PDF" && selectedTool != "Excel to PDF" && selectedTool != "PowerPoint to PDF" && files.isNotEmpty()) loadFirstPdfCount()
     }
     // Organize PDF: a newly loaded file starts in its natural page order.
     LaunchedEffect(pageCount) {
@@ -2368,6 +2370,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF to PowerPoint", IconKind.FileText, Color(0xFFD24726)),
                     Triple("Word to PDF", IconKind.FileText, Color(0xFF2B579A)),
                     Triple("Excel to PDF", IconKind.Grid, Color(0xFF217346)),
+                    Triple("PowerPoint to PDF", IconKind.FileText, Color(0xFFD24726)),
                     Triple("Crop PDF", IconKind.FileText, Color(0xFF0E7490)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
@@ -2408,12 +2411,14 @@ fun PdfConverterScreen(state: AppState) {
                         else if (selectedTool == "Scan to Text") "Scanned PDF or photo (max 25 MB)"
                         else if (selectedTool == "Word to PDF") "Word document .docx (max 25 MB)"
                         else if (selectedTool == "Excel to PDF") "Excel file .xlsx (max 25 MB)"
+                        else if (selectedTool == "PowerPoint to PDF") "PowerPoint file .pptx (max 25 MB)"
                         else "PDF files (max 25 MB each)",
                         bigUploadButton = true,
                         bigUploadLabel = if (selectedTool == "Images to PDF") "Upload Images"
                             else if (selectedTool == "Scan to Text") "Upload PDF or Photo"
                             else if (selectedTool == "Word to PDF") "Upload Word File"
-                            else if (selectedTool == "Excel to PDF") "Upload Excel File" else "Upload PDF"
+                            else if (selectedTool == "Excel to PDF") "Upload Excel File"
+                            else if (selectedTool == "PowerPoint to PDF") "Upload PowerPoint File" else "Upload PDF"
                     ) { newFiles -> files = if (multi) newFiles else newFiles.take(1) }
                     if (pageCount != null && selectedTool != "Images to PDF") {
                         Text("This PDF has $pageCount page(s).", fontSize = 12.5.sp, color = MutedText)
@@ -3083,6 +3088,10 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Turns an Excel (.xlsx) spreadsheet into a PDF — a rate list, bill or marks sheet becomes ready to upload on a form or print at the shop. Every sheet becomes a table with its header row repeated on each page, and the text stays selectable. The file never leaves your browser. Old .xls files are not supported — save them as .xlsx first.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "PowerPoint to PDF" -> {
+                            Text("Turns a PowerPoint (.pptx) presentation into a PDF — school slides, a project or an office deck becomes ready to upload on a form or print at the shop. Every slide becomes one PDF page at the slide's own size, with titles, points, tables and pictures kept and the text selectable. The file never leaves your browser. Old .ppt files are not supported — save them as .pptx first.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Crop PDF" -> {
                             Text("Cut the white margins off a scanned form, Aadhaar or certificate before printing — auto-trim finds the content edges, or set the margins yourself in millimetres. Text stays searchable; nothing is re-drawn as an image.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3363,6 +3372,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF to PowerPoint" -> "Convert to Slides"
                             "Word to PDF" -> "Convert to PDF"
                             "Excel to PDF" -> "Convert to PDF"
+                            "PowerPoint to PDF" -> "Convert to PDF"
                             "Crop PDF" -> "Download Cropped PDF"
                             "PDF to Text" -> "Convert to Text"
                             "Scan to Text" -> "Read Text"
@@ -3606,6 +3616,17 @@ fun PdfConverterScreen(state: AppState) {
                                     resultMime = "application/pdf"
                                     statusText = "Converted your Excel file to a ${res.asyncStr("pages")}-page PDF — download the PDF file."
                                     recordHistory("Excel to PDF", "Excel converted to PDF", "${res.asyncStr("pages")} pages")
+                                }
+                            }
+                            "PowerPoint to PDF" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("pptxToPdf", "{\"pptx\":\"$b64\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = f.name.substringBeforeLast('.', f.name) + ".pdf"
+                                    resultMime = "application/pdf"
+                                    statusText = "Converted your PowerPoint file to a ${res.asyncStr("pages")}-page PDF — download the PDF file."
+                                    recordHistory("PowerPoint to PDF", "PowerPoint converted to PDF", "${res.asyncStr("pages")} pages")
                                 }
                             }
                             "Crop PDF" -> scope.launch {
