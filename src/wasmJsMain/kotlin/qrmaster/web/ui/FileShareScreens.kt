@@ -649,8 +649,8 @@ private fun FileShareContent(state: AppState) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        copyTextToClipboard(fsShareLink(s.id))
-                                        state.toast("Link copied")
+                                        val ok = copyTextToClipboard(fsShareLink(s.id))
+                                        state.toast(if (ok) "Link copied" else "Copy didn't work — long-press the link to copy it")
                                     },
                                     shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier.height(38.dp)
@@ -861,8 +861,8 @@ private fun FsDonePane(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    copyTextToClipboard(status.code)
-                    state.toast("Code copied")
+                    val ok = copyTextToClipboard(status.code)
+                    state.toast(if (ok) "Code copied" else "Copy didn't work — long-press the code to copy it")
                 },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.height(40.dp)
@@ -872,8 +872,8 @@ private fun FsDonePane(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
-                    copyTextToClipboard(link)
-                    state.toast("Link copied")
+                    val ok = copyTextToClipboard(link)
+                    state.toast(if (ok) "Link copied" else "Copy didn't work — long-press the link to copy it")
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
                 shape = RoundedCornerShape(10.dp),

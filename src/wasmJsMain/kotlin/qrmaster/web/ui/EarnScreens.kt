@@ -228,7 +228,7 @@ fun InviteScreen(state: AppState) {
                                 Text(myCode.ifBlank { "…" }, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PurplePrimary)
                             }
                             OutlinedButton(
-                                onClick = { copyTextToClipboard(myCode); state.toast("Code copied") },
+                                onClick = { val ok = copyTextToClipboard(myCode); state.toast(if (ok) "Code copied" else "Copy didn't work — long-press the code to copy it") },
                                 enabled = myCode.isNotBlank(), shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy Code", fontSize = 12.5.sp) }
                         }
@@ -236,7 +236,7 @@ fun InviteScreen(state: AppState) {
                         Text(link, fontSize = 12.5.sp, color = NavyText)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
-                                onClick = { copyTextToClipboard(link); state.toast("Link copied") },
+                                onClick = { val ok = copyTextToClipboard(link); state.toast(if (ok) "Link copied" else "Copy didn't work — long-press the link to copy it") },
                                 enabled = link.isNotBlank(), shape = RoundedCornerShape(10.dp)
                             ) { Text("Copy Link", fontSize = 12.5.sp) }
                             OutlinedButton(
