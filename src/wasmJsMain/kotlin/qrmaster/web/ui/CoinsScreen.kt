@@ -203,8 +203,8 @@ fun CoinsScreen(state: AppState) {
                                                     fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                                                     color = PurplePrimary,
                                                     modifier = Modifier.clickable {
-                                                        try { shareText(rw.code) } catch (e: Exception) { }
-                                                        state.toast("Code copied — redeem it in the ${if (rw.type == CoinWebConfig.TYPE_AMAZON) "Amazon Pay" else "Google Play Store"} app.")
+                                                        val okCopy = try { copyTextToClipboard(rw.code) } catch (e: Exception) { false }
+                                                        state.toast(if (okCopy) "Code copied — redeem it in the ${if (rw.type == CoinWebConfig.TYPE_AMAZON) "Amazon Pay" else "Google Play Store"} app." else "Copy didn't work — long-press the code to copy it")
                                                     }
                                                 )
                                             }

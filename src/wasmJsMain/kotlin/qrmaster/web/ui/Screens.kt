@@ -1929,7 +1929,11 @@ fun QrGeneratorScreen(state: AppState) {
                                         OutlinedButton(
                                             onClick = {
                                                 val r = shareText(content)
-                                                state.toast(if (r == "copy") "Content copied to clipboard" else "Share opened")
+                                                state.toast(when (r) {
+                                                    "copy" -> "Content copied to clipboard"
+                                                    "share" -> "Share opened"
+                                                    else -> "Sharing didn't work — use Copy content instead"
+                                                })
                                             },
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)

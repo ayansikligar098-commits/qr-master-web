@@ -726,7 +726,14 @@ fun AgeCalcScreen(state: AppState) {
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Saved Results", fontSize = 12.5.sp) }
                             OutlinedButton(
-                                onClick = { shareText(AgeLogic.shareText(usedDob!!, usedTgt!!, det)) },
+                                onClick = {
+                                    val r = shareText(AgeLogic.shareText(usedDob!!, usedTgt!!, det))
+                                    state.toast(when (r) {
+                                        "copy" -> "Result copied to clipboard"
+                                        "share" -> "Share opened"
+                                        else -> "Sharing didn't work — use Copy result instead"
+                                    })
+                                },
                                 shape = RoundedCornerShape(10.dp)
                             ) { Text("Share Result", fontSize = 12.5.sp) }
                         }

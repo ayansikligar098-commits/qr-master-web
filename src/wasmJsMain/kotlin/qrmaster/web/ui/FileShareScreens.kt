@@ -882,7 +882,11 @@ private fun FsDonePane(
             OutlinedButton(
                 onClick = {
                     val r = shareText(link)
-                    state.toast(if (r == "copy") "Link copied" else "Share opened")
+                    state.toast(when (r) {
+                        "copy" -> "Link copied"
+                        "share" -> "Share opened"
+                        else -> "Sharing didn't work — use Copy link instead"
+                    })
                 },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.height(46.dp)
