@@ -176,7 +176,10 @@ external fun setPasteArmed(on: Boolean)
 
 @JsFun(
     """(name, b64, mime) => {
-        const bin = atob(b64);
+        if (!b64) return false;
+        let bin;
+        try { bin = atob(b64); } catch (e) { return false; }
+        if (!bin.length) return false;
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
@@ -186,9 +189,10 @@ external fun setPasteArmed(on: Boolean)
         document.body.appendChild(a);
         a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 3000);
+        return true;
     }"""
 )
-external fun downloadFileBase64(name: String, base64: String, mime: String)
+external fun downloadFileBase64(name: String, base64: String, mime: String): Boolean
 
 @JsFun(
     """(text) => {

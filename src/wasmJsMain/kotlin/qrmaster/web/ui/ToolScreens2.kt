@@ -153,8 +153,8 @@ fun ImageToolsScreen(state: AppState) {
                         if (resultInfo != null) Text(resultInfo!!, fontSize = 12.5.sp, color = MutedText)
                         Button(
                             onClick = {
-                                downloadFileBase64(resultName, resultUrl!!.substringAfter(",", ""), resultMime)
-                                state.toast("Downloaded $resultName")
+                                val okDl = downloadFileBase64(resultName, resultUrl!!.substringAfter(",", ""), resultMime)
+                                state.toast(if (okDl) "Downloaded $resultName" else "Download didn't work — please try again")
                             },
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -402,8 +402,8 @@ fun ResizeImageScreen(state: AppState) {
                             onClick = {
                                 val ext = if (resultMime == "image/jpeg") "jpg" else "png"
                                 val name = (file?.name?.substringBeforeLast(".") ?: "image") + "-resized.$ext"
-                                downloadFileBase64(name, resultUrl!!.substringAfter(",", ""), resultMime)
-                                state.toast("Downloaded $name")
+                                val okDl = downloadFileBase64(name, resultUrl!!.substringAfter(",", ""), resultMime)
+                                state.toast(if (okDl) "Downloaded $name" else "Download didn't work — please try again")
                             },
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -492,8 +492,8 @@ fun RemoveBgScreen(state: AppState) {
                         Button(
                             onClick = {
                                 val name = (file?.name?.substringBeforeLast(".") ?: "image") + "-no-bg.png"
-                                downloadFileBase64(name, resultUrl!!.substringAfter(",", ""), "image/png")
-                                state.toast("Downloaded $name")
+                                val okDl = downloadFileBase64(name, resultUrl!!.substringAfter(",", ""), "image/png")
+                                state.toast(if (okDl) "Downloaded $name" else "Download didn't work — please try again")
                             },
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -614,8 +614,8 @@ fun ScannerScreen(state: AppState) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    downloadFileBase64("scan.png", resultUrl!!.substringAfter(",", ""), "image/png")
-                                    state.toast("Downloaded scan.png")
+                                    val okDl = downloadFileBase64("scan.png", resultUrl!!.substringAfter(",", ""), "image/png")
+                                    state.toast(if (okDl) "Downloaded scan.png" else "Download didn't work — please try again")
                                 },
                                 shape = RoundedCornerShape(11.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -632,8 +632,8 @@ fun ScannerScreen(state: AppState) {
                                         val res = pdfCall("imagesToPdf", "{\"images\":[{\"b64\":\"$b64\",\"mime\":\"image/png\"}]}", 60_000)
                                         busy = false
                                         if (res != null && res.asyncOk()) {
-                                            downloadFileBase64("scan.pdf", res.asyncStr("b64"), "application/pdf")
-                                            state.toast("Downloaded scan.pdf")
+                                            val okDl = downloadFileBase64("scan.pdf", res.asyncStr("b64"), "application/pdf")
+                                            state.toast(if (okDl) "Downloaded scan.pdf" else "Download didn't work — please try again")
                                         } else {
                                             state.toast(res?.asyncError() ?: "Could not make the PDF")
                                         }

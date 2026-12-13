@@ -3785,8 +3785,8 @@ fun PdfConverterScreen(state: AppState) {
                     if (resultB64 != null) {
                         Button(
                             onClick = {
-                                downloadFileBase64(resultName, resultB64!!, resultMime)
-                                state.toast("Downloaded $resultName")
+                                val okDl = downloadFileBase64(resultName, resultB64!!, resultMime)
+                                state.toast(if (okDl) "Downloaded $resultName" else "Download didn't work — please try again")
                             },
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -3822,8 +3822,8 @@ fun PdfConverterScreen(state: AppState) {
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        downloadFileBase64("page-${i + 1}.png", url.substringAfter(",", ""), "image/png")
-                                        state.toast("Downloaded page-${i + 1}.png")
+                                        val okDl = downloadFileBase64("page-${i + 1}.png", url.substringAfter(",", ""), "image/png")
+                                        state.toast(if (okDl) "Downloaded page-${i + 1}.png" else "Download didn't work — please try again")
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Download Page ${i + 1} (PNG)", fontSize = 12.5.sp) }

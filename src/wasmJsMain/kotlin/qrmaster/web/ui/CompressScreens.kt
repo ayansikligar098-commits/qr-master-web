@@ -224,8 +224,8 @@ fun CompressPdfScreen(state: AppState) {
                         Button(
                             onClick = {
                                 val name = sanitizeName(outName)
-                                downloadFileBase64(name, r.b64, "application/pdf")
-                                state.toast("Downloaded $name")
+                                val okDl = downloadFileBase64(name, r.b64, "application/pdf")
+                                state.toast(if (okDl) "Downloaded $name" else "Download didn't work — please try again")
                             },
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
@@ -387,8 +387,8 @@ fun CompressImageScreen(state: AppState) {
                             if (job.resultDataUrl != null) {
                                 OutlinedButton(
                                     onClick = {
-                                        downloadFileBase64(job.resultName, job.resultDataUrl.substringAfter(",", ""), job.resultMime)
-                                        state.toast("Downloaded ${job.resultName}")
+                                        val okDl = downloadFileBase64(job.resultName, job.resultDataUrl.substringAfter(",", ""), job.resultMime)
+                                        state.toast(if (okDl) "Downloaded ${job.resultName}" else "Download didn't work — please try again")
                                     },
                                     shape = RoundedCornerShape(9.dp)
                                 ) { Text("Download", fontSize = 11.5.sp) }

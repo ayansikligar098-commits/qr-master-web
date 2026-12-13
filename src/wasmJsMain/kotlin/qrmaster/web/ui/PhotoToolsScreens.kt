@@ -74,8 +74,8 @@ private fun PhotoResultBlock(
         if (resultInfo != null) Text(resultInfo, fontSize = 12.5.sp, color = MutedText)
         Button(
             onClick = {
-                downloadFileBase64(resultName, resultUrl.substringAfter(",", ""), resultMime)
-                state.toast("Downloaded $resultName")
+                val okDl = downloadFileBase64(resultName, resultUrl.substringAfter(",", ""), resultMime)
+                state.toast(if (okDl) "Downloaded $resultName" else "Download didn't work — please try again")
             },
             shape = RoundedCornerShape(11.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
