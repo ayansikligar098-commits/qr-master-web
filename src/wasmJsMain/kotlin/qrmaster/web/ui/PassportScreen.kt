@@ -1183,9 +1183,9 @@ private suspend fun ppDownload(state: AppState, m: PpModel) {
         val sheet = m.sheet
         if (sheet == null) {
             val name = "passport-photo-${m.presetId ?: "custom"}-${ppFmtMm(m.sizeWmm)}x${ppFmtMm(m.sizeHmm)}mm.$ext"
-            downloadFileBase64(name, photoUrl.substringAfter(",", ""), mime)
-            recordHistory("Passport Photo", "Passport photo ${ppFmtMm(m.sizeWmm)}×${ppFmtMm(m.sizeHmm)} mm", m.fileName)
-            state.toast("Downloaded $name")
+            val okDl = downloadFileBase64(name, photoUrl.substringAfter(",", ""), mime)
+            if (okDl) recordHistory("Passport Photo", "Passport photo ${ppFmtMm(m.sizeWmm)}×${ppFmtMm(m.sizeHmm)} mm", m.fileName)
+            state.toast(if (okDl) "Downloaded $name" else "Download didn't work — please try again")
         } else {
             val sRes = passportCall("renderSheet", ppSheetArgsJson(photoUrl, sheet, mime))
             if (sRes == null || !sRes.asyncOk()) {
@@ -1193,9 +1193,9 @@ private suspend fun ppDownload(state: AppState, m: PpModel) {
                 return
             }
             val name = "passport-sheet-${m.paperId}.$ext"
-            downloadFileBase64(name, sRes.asyncStr("dataUrl").substringAfter(",", ""), mime)
-            recordHistory("Passport Photo", "Print sheet (${sheet.count} copies)", m.fileName)
-            state.toast("Downloaded $name")
+            val okDl = downloadFileBase64(name, sRes.asyncStr("dataUrl").substringAfter(",", ""), mime)
+            if (okDl) recordHistory("Passport Photo", "Print sheet (${sheet.count} copies)", m.fileName)
+            state.toast(if (okDl) "Downloaded $name" else "Download didn't work — please try again")
         }
     } finally {
         m.busy = false

@@ -281,6 +281,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "PowerPoint to PDF" -> "powerpoint-to-pdf"
         "Crop PDF" -> "crop-pdf"
         "PDF to Text" -> "pdf-to-text"
+        "Extract Images" -> "extract-images-from-pdf"
         "Unlock PDF" -> "unlock-pdf"
         "Protect PDF" -> "protect-pdf"
         "Scan to Text" -> "scan-to-text"
@@ -380,6 +381,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "organize-pdf" -> "Organize PDF | Free Online Tool | Kitnook" to "Reorder or delete pages in a PDF: free online tool. Files stay on your device."
     "pdf-metadata" -> "PDF Metadata | Free Online Tool | Kitnook" to "View and edit PDF details like title and author: free online tool."
     "pdf-to-text" -> "PDF to Text | Free Online Tool | Kitnook" to "Pull the text out of a PDF as a plain .txt file: free online tool."
+    "extract-images-from-pdf" -> "Extract Images from PDF | Free Online Tool | Kitnook" to "Pull the photos and pictures out of a PDF at original size: free online tool. Files stay on your device."
     "scan-to-text" -> "Scan to Text (OCR) | Free Online Tool | Kitnook" to "Read printed text from a scanned PDF or photo with OCR: no retyping, free online."
     "unlock-pdf" -> "Unlock PDF | Free Online Tool | Kitnook" to "Remove the password from a PDF you can open: free online tool."
     "pdf-to-images" -> "PDF to Images | Free Online Tool | Kitnook" to "Convert PDF pages into PNG or JPG images: free online tool. Files stay on your device."
@@ -468,6 +470,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "powerpoint-to-pdf" -> state.openPdf("PowerPoint to PDF")
         "crop-pdf" -> state.openPdf("Crop PDF")
         "pdf-to-text" -> state.openPdf("PDF to Text")
+        "extract-images-from-pdf" -> state.openPdf("Extract Images")
         "scan-to-text" -> state.openPdf("Scan to Text")
         "unlock-pdf" -> state.openPdf("Unlock PDF")
         "protect-pdf" -> state.openPdf("Protect PDF")

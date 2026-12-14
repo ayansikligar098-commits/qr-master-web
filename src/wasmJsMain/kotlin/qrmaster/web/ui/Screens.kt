@@ -1366,6 +1366,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Organize PDF", "", "PDF Tools", IconKind.Swap, Color(0xFF0D9488), desc = "Reorder or delete pages in a PDF") { it.openPdf("Organize PDF") },
         ToolCardDef("PDF Metadata", "", "PDF Tools", IconKind.Info, Color(0xFF64748B), desc = "View and edit PDF details") { it.openPdf("PDF Metadata") },
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
+        ToolCardDef("Extract Images", "", "PDF Tools", IconKind.Image, Color(0xFFB45309), desc = "Pull the photos and pictures out of a PDF — photo, signature, logo") { it.openPdf("Extract Images") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
         ToolCardDef("PDF to PowerPoint", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PDF into editable slides — one slide per page") { it.openPdf("PDF to PowerPoint") },
@@ -2070,6 +2071,10 @@ fun PdfConverterScreen(state: AppState) {
     // extracted text straight into a form instead of downloading a file.
     var resultText by remember { mutableStateOf<String?>(null) }
     var pageImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Extract Images result: (file name, data URL, "page N · W×H") per
+    // picture found inside the PDF, at its original resolution.
+    var extractedImages by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var extractedBitmaps by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
     var pageBitmaps by remember { mutableStateOf<Map<Int, ImageBitmap>>(emptyMap()) }
     var pageCount by remember { mutableStateOf<Int?>(null) }
     // True when the loaded PDF is password-locked (has an /Encrypt entry):
@@ -2235,7 +2240,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Extract Images", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2248,6 +2253,7 @@ fun PdfConverterScreen(state: AppState) {
         protectPassword = ""
         protectConfirm = ""
         resultB64 = null; pageImages = emptyList(); pageCount = null; pdfLocked = false
+        extractedImages = emptyList(); extractedBitmaps = emptyMap()
         resultMime = "application/pdf"
         resultText = null
         statusText = null; errorText = null
@@ -2377,6 +2383,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PowerPoint to PDF", IconKind.FileText, Color(0xFFD24726)),
                     Triple("Crop PDF", IconKind.FileText, Color(0xFF0E7490)),
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
+                    Triple("Extract Images", IconKind.Image, Color(0xFFB45309)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
                     Triple("Protect PDF", IconKind.Shield, Color(0xFF991B1B))
@@ -3221,6 +3228,10 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Pulls the PDF's text out as a plain .txt file — one paragraph per block, with a page marker between pages. Handy for copying text into a form or message. Scanned image-only PDFs have no text to extract.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Extract Images" -> {
+                            Text("Pulls the photos and pictures out of a PDF at their original size — the photo or signature inside an Aadhaar, PAN or form PDF, ready to use on another form. The whole page is not saved, only the pictures inside it. The file never leaves your browser.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Scan to Text" -> {
                             Text("Reads the printed text out of a scanned PDF or a photo — a form, letter or notice becomes text you can copy, without retyping. Scanned PDFs: the first 10 pages are read.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3379,6 +3390,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PowerPoint to PDF" -> "Convert to PDF"
                             "Crop PDF" -> "Download Cropped PDF"
                             "PDF to Text" -> "Convert to Text"
+                            "Extract Images" -> "Extract Images"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
                             "Protect PDF" -> "Protect PDF"
@@ -3393,6 +3405,7 @@ fun PdfConverterScreen(state: AppState) {
                         busy = busy
                     ) {
                         resultB64 = null; pageImages = emptyList()
+                        extractedImages = emptyList(); extractedBitmaps = emptyMap()
                         resultText = null
                         when (selectedTool) {
                             "Merge PDF" -> scope.launch {
@@ -3680,6 +3693,27 @@ fun PdfConverterScreen(state: AppState) {
                                     recordHistory("PDF to Text", "PDF text extracted", "${res.asyncStr("pages")} pages")
                                 }
                             }
+                            "Extract Images" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("extractImages", "{\"pdf\":\"$b64\"}") { res ->
+                                    val arr = res["images"] as? kotlinx.serialization.json.JsonArray
+                                    extractedImages = arr?.mapNotNull { el ->
+                                        val o = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                                        val nm = (o["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+                                        val url = (o["dataUrl"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+                                        val pg = (o["page"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "?"
+                                        val w = (o["w"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "?"
+                                        val h = (o["h"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "?"
+                                        Triple(nm, url, "Page $pg · $w×$h")
+                                    } ?: emptyList()
+                                    extractedBitmaps = extractedImages.mapIndexedNotNull { idx, t ->
+                                        decodeBitmapFromDataUrl(t.second)?.let { idx to it }
+                                    }.toMap()
+                                    statusText = "Found ${extractedImages.size} picture(s) inside ${res.asyncStr("pages")} page(s) — download each picture, or all of them as a ZIP."
+                                    recordHistory("Extract Images", "Images extracted from PDF", "${extractedImages.size} images")
+                                }
+                            }
                             "Scan to Text" -> scope.launch {
                                 val f = files.first()
                                 val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
@@ -3827,6 +3861,43 @@ fun PdfConverterScreen(state: AppState) {
                                     },
                                     shape = RoundedCornerShape(10.dp)
                                 ) { Text("Download Page ${i + 1} (PNG)", fontSize = 12.5.sp) }
+                            }
+                        }
+                    }
+                    if (extractedImages.size > 1) {
+                        Button(
+                            onClick = {
+                                fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+                                val entries = extractedImages.joinToString(",") { t ->
+                                    "{\"name\":\"${esc(t.first)}\",\"b64\":\"${t.second.substringAfter(",", "")}\"}"
+                                }
+                                zipDownload("extracted-images.zip", "[$entries]")
+                                state.toast("Downloading extracted-images.zip")
+                            },
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) { Text("Download All as ZIP", fontWeight = FontWeight.SemiBold) }
+                    }
+                    extractedImages.forEachIndexed { i, t ->
+                        val bmp = extractedBitmaps[i]
+                        WhiteCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                if (bmp != null) {
+                                    androidx.compose.foundation.Image(
+                                        bmp, contentDescription = t.first,
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)
+                                            .clip(RoundedCornerShape(8.dp)).background(Color(0xFFF3F2FA))
+                                    )
+                                }
+                                Text(t.third, fontSize = 12.sp, color = MutedText)
+                                OutlinedButton(
+                                    onClick = {
+                                        val okDl = downloadFileBase64(t.first, t.second.substringAfter(",", ""), "image/png")
+                                        state.toast(if (okDl) "Downloaded ${t.first}" else "Download didn't work — please try again")
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("Download ${t.first}", fontSize = 12.5.sp) }
                             }
                         }
                     }

@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261213d" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261214a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -2672,6 +2672,92 @@ function qmProtectPdfBytes(inputBytes, password) {
                         urls.push(cv.toDataURL('image/png'));
                     }
                     qmSetAsync(key, { ok: true, pages: pdf.numPages, images: urls });
+                } else if (op === 'extractImages') {
+                    // Extract Images from PDF: walk each page's operator
+                    // list with pdf.js and pull out the pictures actually
+                    // embedded in the file (photo, signature, logo) at
+                    // their original resolution — not a screenshot of
+                    // the whole page. The same picture reused on many
+                    // pages comes out once. Made for shop work: the
+                    // photo/signature inside an Aadhaar, PAN or form PDF
+                    // is often needed on its own for another form.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var xpdf = await qmGetJsDoc(args.pdf);
+                    var OPS = pdfjsLib.OPS || {};
+                    var xseen = {}, xout = [];
+                    function xToPng(img) {
+                        var w = img.width | 0, h = img.height | 0;
+                        if (!w || !h || w > 12000 || h > 12000) return null;
+                        var cv = document.createElement('canvas');
+                        cv.width = w; cv.height = h;
+                        var cx2 = cv.getContext('2d');
+                        if (img.bitmap) { cx2.drawImage(img.bitmap, 0, 0); return cv.toDataURL('image/png'); }
+                        var data = img.data;
+                        if (!data) return null;
+                        var rgba = new Uint8ClampedArray(w * h * 4);
+                        var kind = img.kind;
+                        if (kind === 3 || data.length >= w * h * 4) {
+                            rgba.set(data.subarray(0, w * h * 4));
+                        } else if (kind === 2 || data.length >= w * h * 3) {
+                            for (var i2 = 0, j2 = 0; i2 < w * h; i2++, j2 += 3) {
+                                rgba[i2 * 4] = data[j2]; rgba[i2 * 4 + 1] = data[j2 + 1];
+                                rgba[i2 * 4 + 2] = data[j2 + 2]; rgba[i2 * 4 + 3] = 255;
+                            }
+                        } else {
+                            // 1-bit packed grayscale (kind 1).
+                            var rowBytes = (w + 7) >> 3;
+                            for (var y2 = 0; y2 < h; y2++) {
+                                for (var x2 = 0; x2 < w; x2++) {
+                                    var bit = (data[y2 * rowBytes + (x2 >> 3)] >> (7 - (x2 & 7))) & 1;
+                                    var v2 = bit ? 255 : 0, o2 = (y2 * w + x2) * 4;
+                                    rgba[o2] = v2; rgba[o2 + 1] = v2; rgba[o2 + 2] = v2; rgba[o2 + 3] = 255;
+                                }
+                            }
+                        }
+                        cx2.putImageData(new ImageData(rgba, w, h), 0, 0);
+                        return cv.toDataURL('image/png');
+                    }
+                    function xGetObj(page, name) {
+                        return new Promise(function (resolve) {
+                            var done = false;
+                            function fin(v) { if (!done) { done = true; resolve(v || null); } }
+                            try {
+                                if (page.objs && page.objs.has && page.objs.has(name)) { fin(page.objs.get(name)); return; }
+                                page.objs.get(name, fin);
+                            } catch (e) {
+                                try { page.commonObjs.get(name, fin); } catch (e2) { fin(null); }
+                            }
+                            setTimeout(function () { fin(null); }, 15000);
+                        });
+                    }
+                    for (var xp = 1; xp <= xpdf.numPages && xout.length < 60; xp++) {
+                        var xpage = await xpdf.getPage(xp);
+                        var xops = await xpage.getOperatorList();
+                        for (var xi = 0; xi < xops.fnArray.length && xout.length < 60; xi++) {
+                            var fn = xops.fnArray[xi], a = xops.argsArray[xi] || [];
+                            var img = null, key2 = null;
+                            if (fn === OPS.paintImageXObject || fn === OPS.paintImageXObjectRepeat) {
+                                key2 = 'x:' + a[0];
+                                if (xseen[key2]) continue;
+                                img = await xGetObj(xpage, a[0]);
+                            } else if (fn === OPS.paintInlineImageXObject) {
+                                img = a[0];
+                                key2 = 'i:' + xp + ':' + xi;
+                            } else continue;
+                            if (!img || !img.width || !img.height) continue;
+                            if (img.width < 8 || img.height < 8) continue;
+                            if (key2) xseen[key2] = true;
+                            var url = null;
+                            try { url = xToPng(img); } catch (e) { url = null; }
+                            if (!url) continue;
+                            xout.push({
+                                name: 'page-' + xp + '-image-' + (xout.length + 1) + '.png',
+                                page: xp, w: img.width, h: img.height, dataUrl: url
+                            });
+                        }
+                    }
+                    if (!xout.length) throw new Error('No pictures were found inside this PDF. If the pages are scanned photos, use PDF to Images to save each page as a picture instead.');
+                    qmSetAsync(key, { ok: true, pages: xpdf.numPages, count: xout.length, images: xout });
                 } else if (op === 'unlockPdf') {
                     // Unlock PDF: open the password-protected file with
                     // pdf.js (it decrypts RC4/AES in the browser — the
@@ -6776,7 +6862,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261213d"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261214a"></script>
 </head>
 <body>
 <div id="qm-app"></div>
