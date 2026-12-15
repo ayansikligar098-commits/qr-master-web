@@ -7,6 +7,8 @@
     <meta name="description" content="Kitnook: Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn: all your tools in one place.">
     <meta name="keywords" content="QR code generator, Kitnook, PDF converter, PDF editor, passport photo maker, compress PDF, spin and earn">
     <meta name="robots" content="index, follow">
+    <meta name="theme-color" content="#2563EB">
+    <meta property="og:site_name" content="Kitnook">
     <link rel="canonical" href="https://kitnook.xyz/">
     <meta property="og:title" content="Kitnook | Free QR Code Generator, PDF Tools, Passport Photo & More">
     <meta property="og:description" content="Kitnook: Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn: all your tools in one place.">
@@ -25,7 +27,8 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link rel="dns-prefetch" href="https://bauval.org">
-    <link rel="preload" href="/qrmaster.js?v=20261214a" as="script">
+    <link rel="preconnect" href="https://bauval.org" crossorigin>
+    <link rel="preload" href="/qrmaster.js?v=20261215a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -2758,6 +2761,48 @@ function qmProtectPdfBytes(inputBytes, password) {
                     }
                     if (!xout.length) throw new Error('No pictures were found inside this PDF. If the pages are scanned photos, use PDF to Images to save each page as a picture instead.');
                     qmSetAsync(key, { ok: true, pages: xpdf.numPages, count: xout.length, images: xout });
+                } else if (op === 'grayscalePdf') {
+                    // Grayscale PDF: render every page with pdf.js, turn
+                    // the colours to black & white and build a fresh PDF
+                    // at the original page size. Made for shop printing:
+                    // a colour form/photo PDF prints on a black & white
+                    // printer exactly as it will look, and colour ink is
+                    // never wasted. Pages come out as images, so text is
+                    // no longer selectable. Caps at 30 pages.
+                    if (typeof pdfjsLib === 'undefined') throw new Error('PDF viewer library is still loading. Try again in a moment.');
+                    var bwPdf = await qmGetJsDoc(args.pdf);
+                    var bwTotal = bwPdf.numPages;
+                    var bwN = Math.min(bwTotal, 30);
+                    var bwDoc = await PDFDocument.create();
+                    for (var bwK = 1; bwK <= bwN; bwK++) {
+                        var bwPg = await bwPdf.getPage(bwK);
+                        var bwBase = bwPg.getViewport({ scale: 1 });
+                        var bwScale = 2;
+                        if (bwBase.width * bwBase.height * bwScale * bwScale > 9500000) {
+                            bwScale = bwScale * Math.sqrt(9500000 / (bwBase.width * bwBase.height * bwScale * bwScale));
+                        }
+                        var bwVp = bwPg.getViewport({ scale: bwScale });
+                        var bwCv = document.createElement('canvas');
+                        bwCv.width = Math.floor(bwVp.width); bwCv.height = Math.floor(bwVp.height);
+                        var bwCx = bwCv.getContext('2d');
+                        bwCx.fillStyle = '#ffffff'; bwCx.fillRect(0, 0, bwCv.width, bwCv.height);
+                        await bwPg.render({ canvasContext: bwCx, viewport: bwVp }).promise;
+                        var bwImg = bwCx.getImageData(0, 0, bwCv.width, bwCv.height);
+                        var bwD = bwImg.data;
+                        for (var bwI = 0; bwI < bwD.length; bwI += 4) {
+                            var bwG = (bwD[bwI] * 299 + bwD[bwI + 1] * 587 + bwD[bwI + 2] * 114) / 1000;
+                            bwD[bwI] = bwG; bwD[bwI + 1] = bwG; bwD[bwI + 2] = bwG; bwD[bwI + 3] = 255;
+                        }
+                        bwCx.putImageData(bwImg, 0, 0);
+                        var bwBlob = await new Promise(function (res3) { bwCv.toBlob(res3, 'image/jpeg', 0.85); });
+                        if (!bwBlob) throw new Error('Could not convert page ' + bwK + '.');
+                        var bwJpg = await bwDoc.embedJpg(new Uint8Array(await bwBlob.arrayBuffer()));
+                        var bwPage = bwDoc.addPage([bwBase.width, bwBase.height]);
+                        bwPage.drawImage(bwJpg, { x: 0, y: 0, width: bwBase.width, height: bwBase.height });
+                    }
+                    try { bwPdf.destroy(); } catch (bwE) {}
+                    var bwBytes = await bwDoc.save();
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(bwBytes), pages: bwN, totalPages: bwTotal });
                 } else if (op === 'unlockPdf') {
                     // Unlock PDF: open the password-protected file with
                     // pdf.js (it decrypts RC4/AES in the browser — the
@@ -6862,7 +6907,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261214a"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261215a"></script>
 </head>
 <body>
 <div id="qm-app"></div>
