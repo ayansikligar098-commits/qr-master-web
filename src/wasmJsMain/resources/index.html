@@ -16,6 +16,10 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://kitnook.xyz/">
     <meta property="og:image" content="https://kitnook.xyz/og-image.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Kitnook — free online PDF, photo, QR and calculator tools">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
@@ -34,7 +38,7 @@
     <link rel="preconnect" href="https://bauval.org" crossorigin>
     <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://kitnook-share-api.ayansikligar98.workers.dev" crossorigin>
-    <link rel="preload" href="/qrmaster.js?v=20261215d" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261216a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -2767,6 +2771,34 @@ function qmProtectPdfBytes(inputBytes, password) {
                     }
                     if (!xout.length) throw new Error('No pictures were found inside this PDF. If the pages are scanned photos, use PDF to Images to save each page as a picture instead.');
                     qmSetAsync(key, { ok: true, pages: xpdf.numPages, count: xout.length, images: xout });
+                } else if (op === 'resizePdf') {
+                    // Resize PDF: put every page onto a standard sheet size
+                    // (A4 / A5 / Letter / Legal). Pages are embedded as
+                    // vectors and scaled to fit, centred on white, so
+                    // text stays selectable and print stays sharp. A
+                    // landscape page gets a landscape sheet. Made for
+                    // shop printing: a phone-scan PDF with odd page size
+                    // prints cleanly on the paper actually loaded.
+                    var rzSizes = { A4: [595.28, 841.89], A5: [419.53, 595.28], Letter: [612, 792], Legal: [612, 1008] };
+                    var rzT = rzSizes[args.size] || rzSizes.A4;
+                    var rzSrc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
+                    var rzOut = await PDFDocument.create();
+                    var rzTotal = rzSrc.getPageCount();
+                    for (var rzK = 0; rzK < rzTotal; rzK++) {
+                        var rzSp = rzSrc.getPage(rzK);
+                        var rzEmb = await rzOut.embedPage(rzSp);
+                        var rzRot = rzSp.getRotation().angle || 0;
+                        var rzW = (rzRot === 90 || rzRot === 270) ? rzEmb.height : rzEmb.width;
+                        var rzH = (rzRot === 90 || rzRot === 270) ? rzEmb.width : rzEmb.height;
+                        var rzSheetW = rzT[0], rzSheetH = rzT[1];
+                        if (rzW > rzH) { rzSheetW = rzT[1]; rzSheetH = rzT[0]; }
+                        var rzSc = Math.min(rzSheetW / rzW, rzSheetH / rzH);
+                        var rzDw = rzW * rzSc, rzDh = rzH * rzSc;
+                        var rzPage = rzOut.addPage([rzSheetW, rzSheetH]);
+                        rzPage.drawPage(rzEmb, { x: (rzSheetW - rzDw) / 2, y: (rzSheetH - rzDh) / 2, width: rzDw, height: rzDh });
+                    }
+                    var rzBytes = await rzOut.save();
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(rzBytes), pages: rzTotal, size: args.size || 'A4' });
                 } else if (op === 'grayscalePdf') {
                     // Grayscale PDF: render every page with pdf.js, turn
                     // the colours to black & white and build a fresh PDF
@@ -6913,7 +6945,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261215d"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261216a"></script>
 </head>
 <body>
 <noscript><div style="font-family:'Segoe UI',Arial,sans-serif;text-align:center;padding:48px 20px;color:#1F2937"><h1 style="color:#2563EB;font-size:26px;margin:0 0 12px">Kitnook</h1><p style="font-size:16px;line-height:1.5;margin:0">Kitnook tools run in your browser, so JavaScript must be turned on.<br>Please enable JavaScript in your browser settings, then reload this page.</p></div></noscript>

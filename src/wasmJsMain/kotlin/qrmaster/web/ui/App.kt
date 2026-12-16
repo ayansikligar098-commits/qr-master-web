@@ -283,6 +283,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "PDF to Text" -> "pdf-to-text"
         "Extract Images" -> "extract-images-from-pdf"
         "Grayscale PDF" -> "grayscale-pdf"
+        "Resize PDF" -> "resize-pdf"
         "Unlock PDF" -> "unlock-pdf"
         "Protect PDF" -> "protect-pdf"
         "Scan to Text" -> "scan-to-text"
@@ -384,6 +385,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "pdf-to-text" -> "PDF to Text | Free Online Tool | Kitnook" to "Pull the text out of a PDF as a plain .txt file: free online tool."
     "extract-images-from-pdf" -> "Extract Images from PDF | Free Online Tool | Kitnook" to "Pull the photos and pictures out of a PDF at original size: free online tool. Files stay on your device."
     "grayscale-pdf" -> "Grayscale PDF | Free Online Tool | Kitnook" to "Turn a colour PDF black & white for cheap printing: free online tool. Files stay on your device."
+    "resize-pdf" -> "Resize PDF to A4 | Free Online Tool | Kitnook" to "Change every PDF page to A4, A5, Letter or Legal size for clean printing: free online tool. Files stay on your device."
     "scan-to-text" -> "Scan to Text (OCR) | Free Online Tool | Kitnook" to "Read printed text from a scanned PDF or photo with OCR: no retyping, free online."
     "unlock-pdf" -> "Unlock PDF | Free Online Tool | Kitnook" to "Remove the password from a PDF you can open: free online tool."
     "pdf-to-images" -> "PDF to Images | Free Online Tool | Kitnook" to "Convert PDF pages into PNG or JPG images: free online tool. Files stay on your device."
@@ -474,6 +476,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "pdf-to-text" -> state.openPdf("PDF to Text")
         "extract-images-from-pdf" -> state.openPdf("Extract Images")
         "grayscale-pdf" -> state.openPdf("Grayscale PDF")
+        "resize-pdf" -> state.openPdf("Resize PDF")
         "scan-to-text" -> state.openPdf("Scan to Text")
         "unlock-pdf" -> state.openPdf("Unlock PDF")
         "protect-pdf" -> state.openPdf("Protect PDF")

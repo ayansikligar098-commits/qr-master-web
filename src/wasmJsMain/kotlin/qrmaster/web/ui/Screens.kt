@@ -1368,6 +1368,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("PDF to Text", "", "PDF Tools", IconKind.FileText, Color(0xFF0F766E), desc = "Pull the text out of a PDF as a plain .txt file") { it.openPdf("PDF to Text") },
         ToolCardDef("Extract Images", "", "PDF Tools", IconKind.Image, Color(0xFFB45309), desc = "Pull the photos and pictures out of a PDF — photo, signature, logo") { it.openPdf("Extract Images") },
         ToolCardDef("Grayscale PDF", "", "PDF Tools", IconKind.Image, Color(0xFF374151), desc = "Turn a colour PDF black & white for cheap printing") { it.openPdf("Grayscale PDF") },
+        ToolCardDef("Resize PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF0369A1), desc = "Change every page to A4, A5, Letter or Legal size") { it.openPdf("Resize PDF") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
         ToolCardDef("PDF to PowerPoint", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PDF into editable slides — one slide per page") { it.openPdf("PDF to PowerPoint") },
@@ -2059,6 +2060,8 @@ fun PdfConverterScreen(state: AppState) {
     var angle by remember { mutableStateOf(90) }
     // N-Up Print tool state: pages packed onto each A4 sheet (2 or 4).
     var nupPerSheet by remember { mutableStateOf(2) }
+    // Resize PDF tool state: target sheet size name.
+    var resizeSize by remember { mutableStateOf("A4") }
     // Organize PDF tool state: the page order (1-based); pages missing
     // from the list are deleted from the downloaded PDF.
     var orgOrder by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -2241,7 +2244,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Extract Images", "Grayscale PDF", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Extract Images", "Grayscale PDF", "Resize PDF", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2386,6 +2389,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("PDF to Text", IconKind.FileText, Color(0xFF0F766E)),
                     Triple("Extract Images", IconKind.Image, Color(0xFFB45309)),
                     Triple("Grayscale PDF", IconKind.Image, Color(0xFF374151)),
+                    Triple("Resize PDF", IconKind.FileText, Color(0xFF0369A1)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
                     Triple("Protect PDF", IconKind.Shield, Color(0xFF991B1B))
@@ -3234,6 +3238,24 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Pulls the photos and pictures out of a PDF at their original size — the photo or signature inside an Aadhaar, PAN or form PDF, ready to use on another form. The whole page is not saved, only the pictures inside it. The file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Resize PDF" -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Page size:", fontSize = 13.sp, color = NavyText)
+                                listOf("A4", "A5", "Letter", "Legal").forEach { sz ->
+                                    FilterChip(
+                                        selected = resizeSize == sz,
+                                        onClick = { resizeSize = sz },
+                                        label = { Text(sz, fontSize = 12.5.sp) },
+                                        shape = RoundedCornerShape(20.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PurplePrimary, selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                            Text("Puts every page onto a standard $resizeSize sheet, centred with clean white margins — so a phone-scan or odd-size PDF prints properly on the paper in the printer. Pages stay sharp and text stays selectable; nothing is turned into a photo. The file never leaves your browser.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Grayscale PDF" -> {
                             Text("Turns a colour PDF into black & white — the way it will print on a black & white printer, so colour ink is never wasted on forms and photos. Pages come out as images, so text is no longer selectable. First 30 pages are converted. The file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3398,6 +3420,7 @@ fun PdfConverterScreen(state: AppState) {
                             "PDF to Text" -> "Convert to Text"
                             "Extract Images" -> "Extract Images"
                             "Grayscale PDF" -> "Make Black & White"
+                            "Resize PDF" -> "Resize Pages"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
                             "Protect PDF" -> "Protect PDF"
@@ -3719,6 +3742,18 @@ fun PdfConverterScreen(state: AppState) {
                                     }.toMap()
                                     statusText = "Found ${extractedImages.size} picture(s) inside ${res.asyncStr("pages")} page(s) — download each picture, or all of them as a ZIP."
                                     recordHistory("Extract Images", "Images extracted from PDF", "${extractedImages.size} images")
+                                }
+                            }
+                            "Resize PDF" -> scope.launch {
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                runOp("resizePdf", "{\"pdf\":\"$b64\",\"size\":\"$resizeSize\"}") { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = f.name.removeSuffix(".pdf").removeSuffix(".PDF") + "-" + resizeSize.lowercase() + ".pdf"
+                                    resultMime = "application/pdf"
+                                    val pages = res.asyncStr("pages")
+                                    statusText = "Resized $pages page(s) to $resizeSize — download the PDF below."
+                                    recordHistory("Resize PDF", "PDF resized to $resizeSize", "$pages pages")
                                 }
                             }
                             "Grayscale PDF" -> scope.launch {
