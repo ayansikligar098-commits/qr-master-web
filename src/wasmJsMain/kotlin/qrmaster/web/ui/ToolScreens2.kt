@@ -942,7 +942,7 @@ fun NotificationsScreen(state: AppState) {
         }
         item {
             Text(
-                "Tip: spins and rewards are shared between this website and the Kitnook Android app — it is one account.",
+                "Tip: this website and the Kitnook Android app share one account.",
                 fontSize = 12.sp, color = MutedText
             )
         }
@@ -966,16 +966,16 @@ fun AboutScreen(state: AppState) {
                         }
                     }
                     Text(
-                        "Kitnook brings QR codes, barcodes, PDF and image tools, calculators, converters and the Spin & Earn rewards wallet together in one place. This website and the Kitnook Android app share the same account, wallet and rewards.",
+                        "Kitnook brings QR codes, barcodes, calculators, converters and file sharing together in one place. This website and the Kitnook Android app share the same account.",
                         fontSize = 13.sp, color = MutedText
                     )
                     Text("What you can do here", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NavyText)
                     listOf(
                         "Create QR codes and scannable barcodes",
-                        "Merge, split, compress and rotate PDFs; turn images into PDFs and PDFs into images",
+                        "Send files up to 5 GB free with a link and QR code",
                         "Convert and resize images, remove photo backgrounds, scan documents straight",
                         "Age, BMI, unit, currency and percentage calculators with live exchange rates",
-                        "Spin & Earn, daily check-in, bonus codes, tasks, referrals and wallet — the same balance as the app"
+                        "Age, BMI, GST, EMI, SIP and percentage calculators"
                     ).forEach { line ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             QrIcon(IconKind.Check, Color(0xFF16A34A), size = 15.dp)

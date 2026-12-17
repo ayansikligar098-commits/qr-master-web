@@ -365,8 +365,6 @@ private val SUPPORT_CATEGORY_UI: List<SupportCategoryUi> = listOf(
     SupportCategoryUi("Account & Login", "other", IconKind.Person, Color(0xFF7C3AED), Color(0xFFEFE9FD)),
     SupportCategoryUi("Payment & Subscription", "payment", IconKind.Card, Color(0xFF2563EB), Color(0xFFE1EBFD)),
     SupportCategoryUi("Wallet & Withdrawal", "wallet", IconKind.Wallet, Color(0xFF0D9488), Color(0xFFD7F0EC)),
-    SupportCategoryUi("Spin & Earn", "spin", IconKind.Target, Color(0xFFDB2777), Color(0xFFFBE0EE)),
-    SupportCategoryUi("Tasks & Rewards", "task", IconKind.Task, Color(0xFF16A34A), Color(0xFFDFF3E4)),
     SupportCategoryUi("Referral Program", "refer", IconKind.Users, Color(0xFF7C3AED), Color(0xFFEFE9FD)),
     SupportCategoryUi("App / Website Issue", "other", IconKind.Phone, Color(0xFF0284C7), Color(0xFFDFF1FB)),
     SupportCategoryUi("Feature Request", "other", IconKind.Bulb, Color(0xFFD97706), Color(0xFFFAF0DA)),
@@ -386,18 +384,11 @@ private val TICKET_ATTACH_SPEC = FileSpec(
 
 private val SUPPORT_FAQS: List<Pair<String, String>> = listOf(
     "How do I get Premium?" to "Open Premium, choose a plan and pay online — Premium activates instantly after a successful payment. You can also redeem a coupon code shared by the admin.",
-    "When can I withdraw my Spin & Earn money?" to "Withdrawals start at ₹20 and go up to ₹1,500 per request. The money is sent to your UPI ID after the admin approves the request.",
-    "Why are my spins locked today?" to "Spins unlock after your daily check-in. Free members get 3 spins a day and Premium members get 5. Every spin wins coins.",
-    "How does the referral program work?" to "Share your referral link or code. A new user who joins with it gets 3 days of Premium free and 200 coins, and you get 6 days of Premium and 100 coins.",
-    "What are credits used for?" to "Credits unlock extras like the HD passport-photo sheet (10 credits per sheet). Buy credit packs from the Wallet, or get free credits with Premium plans.",
     "How long does support take to reply?" to "We usually reply within 24–48 hours. Replies appear right here in My Tickets, below the form."
 )
 
 private val SUPPORT_GUIDES: List<Pair<String, String>> = listOf(
     "Create a QR code" to "All Tools → QR Generator → pick a type (link, WhatsApp, UPI...), type your content, customise the colours and download.",
-    "Edit a PDF" to "All Tools → PDF Tools → PDF Editor → open your PDF, add text, images or a signature, then Download PDF.",
-    "Make a passport photo" to "All Tools → Passport Photo Maker → upload a photo, choose the size, adjust the sheet and download it for printing.",
-    "Compress a photo to an exact KB size" to "All Tools → Photo Tools → Compress to KB → upload the photo, enter the target size (for example 50 KB) and download.",
     "Buy Premium" to "Premium → choose a plan → Pay Online. Premium starts as soon as the payment succeeds.",
     "Withdraw your wallet balance" to "Wallet → Withdraw → enter your UPI ID and an amount between ₹20 and ₹1,500. The admin pays approved requests to that UPI ID."
 )

@@ -260,52 +260,23 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "Contact Card" -> "contact-qr"
         else -> "qr-generator"
     }
-    Screen.PdfConverter -> when (state.pdfTool) {
-        "Merge PDF" -> "merge-pdf"
-        "Split PDF" -> "split-pdf"
-        "Rotate PDF" -> "rotate-pdf"
-        "PDF to Images" -> "pdf-to-images"
-        "Images to PDF" -> "images-to-pdf"
-        "Watermark" -> "watermark-pdf"
-        "Page Numbers" -> "page-numbers"
-        "PDF Metadata" -> "pdf-metadata"
-        "N-Up Print" -> "n-up-print"
-        "Mask PDF" -> "mask-pdf"
-        "Organize PDF" -> "organize-pdf"
-        "Sign PDF" -> "sign-pdf"
-        "PDF to Word" -> "pdf-to-word"
-        "PDF to Excel" -> "pdf-to-excel"
-        "PDF to PowerPoint" -> "pdf-to-powerpoint"
-        "Word to PDF" -> "word-to-pdf"
-        "Excel to PDF" -> "excel-to-pdf"
-        "PowerPoint to PDF" -> "powerpoint-to-pdf"
-        "Crop PDF" -> "crop-pdf"
-        "PDF to Text" -> "pdf-to-text"
-        "Extract Images" -> "extract-images-from-pdf"
-        "Grayscale PDF" -> "grayscale-pdf"
-        "Resize PDF" -> "resize-pdf"
-        "Header & Footer" -> "header-footer-pdf"
-        "Unlock PDF" -> "unlock-pdf"
-        "Protect PDF" -> "protect-pdf"
-        "Scan to Text" -> "scan-to-text"
-        else -> "pdf-converter"
-    }
-    Screen.PdfEditor -> "pdf-editor"
-    Screen.CompressPdf -> "compress-pdf"
-    Screen.CompressImage -> "compress-image"
+    Screen.PdfConverter -> "all-tools"
+    Screen.PdfEditor -> "all-tools"
+    Screen.CompressPdf -> "all-tools"
+    Screen.CompressImage -> "all-tools"
     Screen.Barcode -> "barcode-generator"
     Screen.QrScan -> "qr-scanner"
-    Screen.ImageTools -> "image-tools"
-    Screen.Scanner -> "scanner"
-    Screen.RemoveBg -> "remove-background"
-    Screen.ResizeImage -> "resize-image"
-    Screen.PassportPhoto -> "passport-photo"
-    Screen.CompressKb -> "image-compress-kb"
-    Screen.SignatureMaker -> "signature-maker"
-    Screen.CropRotate -> "crop-rotate"
-    Screen.JoinPhotos -> "join-photos"
-    Screen.PhotoEditor -> "photo-editor"
-    Screen.PhotoWatermark -> "photo-watermark"
+    Screen.ImageTools -> "all-tools"
+    Screen.Scanner -> "all-tools"
+    Screen.RemoveBg -> "all-tools"
+    Screen.ResizeImage -> "all-tools"
+    Screen.PassportPhoto -> "all-tools"
+    Screen.CompressKb -> "all-tools"
+    Screen.SignatureMaker -> "all-tools"
+    Screen.CropRotate -> "all-tools"
+    Screen.JoinPhotos -> "all-tools"
+    Screen.PhotoEditor -> "all-tools"
+    Screen.PhotoWatermark -> "all-tools"
     Screen.AgeCalc -> "age-calculator"
     Screen.BmiCalc -> "bmi-calculator"
     Screen.UnitConvert -> "unit-converter"
@@ -315,12 +286,12 @@ private fun slugOf(state: AppState): String = when (state.screen) {
     Screen.EmiCalc -> "emi-calculator"
     Screen.SiCalc -> "simple-interest-calculator"
     Screen.SipCalc -> "sip-calculator"
-    Screen.Spin -> "spin-earn"
-    Screen.Wallet -> "wallet"
-    Screen.Coins -> "coins"
-    Screen.Tasks -> "tasks"
-    Screen.Bonus -> "bonus-code"
-    Screen.Invite -> "invite-earn"
+    Screen.Spin -> "all-tools"
+    Screen.Wallet -> "all-tools"
+    Screen.Coins -> "all-tools"
+    Screen.Tasks -> "all-tools"
+    Screen.Bonus -> "all-tools"
+    Screen.Invite -> "all-tools"
     Screen.Premium -> "premium"
     Screen.History -> "history"
     Screen.Notifications -> "notifications"
@@ -348,20 +319,20 @@ internal fun totalToolCount(): Int =
  *  aur Open Graph tags isi se update karta hai, taaki Google aur
  *  share previews ko har page ka sahi parichay mile. */
 private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
-    "" -> "Kitnook | Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook: Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn: all your tools in one place."
-    "all-tools" -> "All ${totalToolCount()} Tools | Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
+    "" -> "Kitnook | Free Online Tools: QR, Calculators & File Share" to "Kitnook: Everything You Need, One Nook. Free QR code generator and scanner, barcode generator, calculators, converters and file sharing: all your tools in one place."
+    "all-tools" -> "All ${totalToolCount()} Tools | Kitnook" to "Browse every free Kitnook tool in one place: QR tools, calculators, converters and file sharing."
     "pdf-tools", "pdf-converter" -> "PDF Tools | Free Online PDF Converter & Editor | Kitnook" to "27 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs: files stay on your device."
     "image-tools" -> "Image Tools | Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
-    "premium" -> "Kitnook Premium | Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
-    "about" -> "About Kitnook | All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place: fast, free and easy for everyone."
-    "support" -> "Help & Support | Kitnook" to "Get help with Kitnook tools, Premium, wallet and rewards. Send a support ticket and track the reply here."
+    "premium" -> "Kitnook Premium | Bigger File Share & Extra Perks" to "Go Premium on Kitnook: 10 GB file sharing and extra perks at a small price."
+    "about" -> "About Kitnook | All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: QR, barcode, calculators, converters and file sharing in one place: fast, free and easy for everyone."
+    "support" -> "Help & Support | Kitnook" to "Get help with Kitnook tools and Premium. Send a support ticket and track the reply here."
     "invite-earn" -> "Invite & Earn | Kitnook" to "Invite friends to Kitnook with your referral link and earn premium days for every friend who joins."
     "wallet" -> "Wallet | Kitnook" to "Your Kitnook wallet: balance, bonus codes, withdrawals and history in one place."
     "coins" -> "Coins | Kitnook" to "Your Kitnook coins balance and history."
     "history" -> "History | Kitnook" to "Your recent activity on Kitnook."
     "notifications" -> "Notifications | Kitnook" to "Your Kitnook notifications."
     "settings" -> "Profile & Settings | Kitnook" to "Manage your Kitnook profile and settings."
-    "login" -> "Sign In | Kitnook" to "Sign in to Kitnook to use your wallet, Premium, file sharing and rewards across devices."
+    "login" -> "Sign In | Kitnook" to "Sign in to Kitnook to use Premium and file sharing across devices."
     "qr-generator" -> "QR Code Generator | Free Online Tool | Kitnook" to "Create custom QR codes instantly for links, text and more. Free, no sign-up, and your data stays on your device."
     "wifi-qr" -> "Wi-Fi QR Code Generator | Kitnook" to "Make a Wi-Fi QR code so guests join your network with one scan: free, no sign-up."
     "whatsapp-qr" -> "WhatsApp QR Code Generator | Kitnook" to "Create a QR code that opens a WhatsApp chat with your number: free and instant."
@@ -424,7 +395,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "spin-earn" -> "Spin & Earn | Kitnook" to "Spin the wheel and win daily rewards on Kitnook."
     "tasks" -> "Tasks & Earn | Kitnook" to "Complete simple tasks and earn rewards in your Kitnook wallet."
     "bonus-code" -> "Bonus Code | Kitnook" to "Redeem a bonus code for rewards in your Kitnook wallet."
-    else -> "Kitnook | Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook: Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn: all your tools in one place."
+    else -> "Kitnook | Free Online Tools: QR, Calculators & File Share" to "Kitnook: Everything You Need, One Nook. Free QR code generator and scanner, barcode generator, calculators, converters and file sharing: all your tools in one place."
 }
 
 private fun applySlug(state: AppState, rawHash: String): Boolean {
@@ -451,62 +422,40 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "telegram-qr" -> state.openQr(QrPreset("Telegram", "Telegram Username", "https://t.me/"))
         "upi-qr" -> state.openQr(QrPreset("UPI Payment", "UPI ID", "upi://pay?pa=&pn="))
         "contact-qr" -> state.openQr(QrPreset("Contact Card", "Contact Details", "BEGIN:VCARD\nVERSION:3.0\nFN:\nTEL:\nEND:VCARD"))
-        "pdf-converter" -> state.openPdf("PDF Converter")
+        "pdf-tools", "pdf-converter", "merge-pdf", "split-pdf", "rotate-pdf", "pdf-to-images",
+        "images-to-pdf", "watermark-pdf", "page-numbers", "pdf-metadata", "n-up-print",
+        "mask-pdf", "organize-pdf", "sign-pdf", "pdf-to-word", "pdf-to-excel",
+        "pdf-to-powerpoint", "word-to-pdf", "excel-to-pdf", "powerpoint-to-pdf",
+        "crop-pdf", "pdf-to-text", "extract-images-from-pdf", "grayscale-pdf",
+        "resize-pdf", "header-footer-pdf", "scan-to-text", "unlock-pdf", "protect-pdf" ->
+            state.navigate(Screen.AllTools)
         // Alias: the All Tools category for this hub is "PDF Tools", so
         // the natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 2 Dec 2026.
-        "pdf-tools" -> state.openPdf("PDF Converter")
-        "merge-pdf" -> state.openPdf("Merge PDF")
-        "split-pdf" -> state.openPdf("Split PDF")
-        "rotate-pdf" -> state.openPdf("Rotate PDF")
-        "pdf-to-images" -> state.openPdf("PDF to Images")
-        "images-to-pdf" -> state.openPdf("Images to PDF")
-        "watermark-pdf" -> state.openPdf("Watermark")
-        "page-numbers" -> state.openPdf("Page Numbers")
-        "pdf-metadata" -> state.openPdf("PDF Metadata")
-        "n-up-print" -> state.openPdf("N-Up Print")
-        "mask-pdf" -> state.openPdf("Mask PDF")
-        "organize-pdf" -> state.openPdf("Organize PDF")
-        "sign-pdf" -> state.openPdf("Sign PDF")
-        "pdf-to-word" -> state.openPdf("PDF to Word")
-        "pdf-to-excel" -> state.openPdf("PDF to Excel")
-        "pdf-to-powerpoint" -> state.openPdf("PDF to PowerPoint")
-        "word-to-pdf" -> state.openPdf("Word to PDF")
-        "excel-to-pdf" -> state.openPdf("Excel to PDF")
-        "powerpoint-to-pdf" -> state.openPdf("PowerPoint to PDF")
-        "crop-pdf" -> state.openPdf("Crop PDF")
-        "pdf-to-text" -> state.openPdf("PDF to Text")
-        "extract-images-from-pdf" -> state.openPdf("Extract Images")
-        "grayscale-pdf" -> state.openPdf("Grayscale PDF")
-        "resize-pdf" -> state.openPdf("Resize PDF")
-        "header-footer-pdf" -> state.openPdf("Header & Footer")
-        "scan-to-text" -> state.openPdf("Scan to Text")
-        "unlock-pdf" -> state.openPdf("Unlock PDF")
-        "protect-pdf" -> state.openPdf("Protect PDF")
-        "pdf-editor" -> state.navigate(Screen.PdfEditor)
-        "compress-pdf" -> state.navigate(Screen.CompressPdf)
-        "compress-image" -> state.navigate(Screen.CompressImage)
+        "pdf-editor" -> state.navigate(Screen.AllTools)
+        "compress-pdf" -> state.navigate(Screen.AllTools)
+        "compress-image" -> state.navigate(Screen.AllTools)
         "barcode-generator" -> state.navigate(Screen.Barcode)
         "qr-scanner" -> state.navigate(Screen.QrScan)
-        "image-tools" -> state.navigate(Screen.ImageTools)
+        "image-tools" -> state.navigate(Screen.AllTools)
         // Alias: the hub's tool pages call it "Photo Tools" in their
         // breadcrumbs, so the natural slug must open it too (a mistyped
         // slug otherwise falls back to Home silently). Added 2 Dec 2026.
-        "photo-tools" -> state.navigate(Screen.ImageTools)
-        "scanner" -> state.navigate(Screen.Scanner)
+        "photo-tools" -> state.navigate(Screen.AllTools)
+        "scanner" -> state.navigate(Screen.AllTools)
         // Alias: the All Tools card is titled "Document Scanner", so
         // the natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 2 Dec 2026, evening run.
-        "document-scanner" -> state.navigate(Screen.Scanner)
-        "remove-background" -> state.navigate(Screen.RemoveBg)
-        "resize-image" -> state.navigate(Screen.ResizeImage)
-        "passport-photo" -> state.navigate(Screen.PassportPhoto)
-        "image-compress-kb" -> state.navigate(Screen.CompressKb)
-        "signature-maker" -> state.navigate(Screen.SignatureMaker)
-        "crop-rotate" -> state.navigate(Screen.CropRotate)
-        "join-photos" -> state.navigate(Screen.JoinPhotos)
-        "photo-editor" -> state.navigate(Screen.PhotoEditor)
-        "photo-watermark" -> state.navigate(Screen.PhotoWatermark)
+        "document-scanner" -> state.navigate(Screen.AllTools)
+        "remove-background" -> state.navigate(Screen.AllTools)
+        "resize-image" -> state.navigate(Screen.AllTools)
+        "passport-photo" -> state.navigate(Screen.AllTools)
+        "image-compress-kb" -> state.navigate(Screen.AllTools)
+        "signature-maker" -> state.navigate(Screen.AllTools)
+        "crop-rotate" -> state.navigate(Screen.AllTools)
+        "join-photos" -> state.navigate(Screen.AllTools)
+        "photo-editor" -> state.navigate(Screen.AllTools)
+        "photo-watermark" -> state.navigate(Screen.AllTools)
         "age-calculator" -> state.navigate(Screen.AgeCalc)
         "bmi-calculator" -> state.navigate(Screen.BmiCalc)
         "unit-converter" -> state.navigate(Screen.UnitConvert)
@@ -520,16 +469,16 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         // natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 1 Dec 2026, afternoon run.
         "percentage-calculator" -> state.navigate(Screen.PercentCalc)
-        "spin-earn" -> state.navigate(Screen.Spin)
+        "spin-earn" -> state.navigate(Screen.AllTools)
         // Alias: the feature is titled "Spin & Earn" on screen, so the
         // natural slug must open it too (a mistyped slug otherwise
         // falls back to Home silently). Added 1 Dec 2026, evening run.
-        "spin-and-earn" -> state.navigate(Screen.Spin)
-        "wallet" -> state.navigate(Screen.Wallet)
-        "coins" -> state.navigate(Screen.Coins)
-        "tasks" -> state.navigate(Screen.Tasks)
-        "bonus-code" -> state.navigate(Screen.Bonus)
-        "invite-earn" -> state.navigate(Screen.Invite)
+        "spin-and-earn" -> state.navigate(Screen.AllTools)
+        "wallet" -> state.navigate(Screen.AllTools)
+        "coins" -> state.navigate(Screen.AllTools)
+        "tasks" -> state.navigate(Screen.AllTools)
+        "bonus-code" -> state.navigate(Screen.AllTools)
+        "invite-earn" -> state.navigate(Screen.AllTools)
         "premium" -> state.navigate(Screen.Premium)
         "history" -> state.navigate(Screen.History)
         "notifications" -> state.navigate(Screen.Notifications)
@@ -755,7 +704,7 @@ fun MobileShell(state: AppState) {
                     contentAlignment = Alignment.Center
                 ) { Text("Sign Up", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
             } else {
-                if (state.coinEnabled != false) {
+                if (false) {
                     CoinChip(state)
                     Spacer(Modifier.width(8.dp))
                 }
@@ -772,7 +721,7 @@ fun MobileShell(state: AppState) {
             val items = listOf(
                 Triple(Screen.Dashboard, IconKind.Home, "Home"),
                 Triple(Screen.AllTools, IconKind.Grid, "Tools"),
-                Triple(Screen.Wallet, IconKind.Wallet, "Wallet"),
+                Triple(Screen.QrGenerator, IconKind.Qr, "QR"),
                 Triple(Screen.Premium, IconKind.Crown, "Premium"),
                 Triple(Screen.Settings, IconKind.Person, "Profile")
             )
@@ -801,8 +750,7 @@ fun MobileShell(state: AppState) {
 @Composable
 private fun MobilePillsRow(state: AppState) {
     val pills = listOf(
-        "Home" to "Home", "All Tools" to "All Tools", "PDF Tools" to "PDF Tools",
-        "Image Tools" to "Image Tools", "QR Tools" to "QR Tools",
+        "Home" to "Home", "All Tools" to "All Tools", "QR Tools" to "QR Tools",
         "Calculators" to "Converters", "File Share" to "File Share", "Premium" to "Premium"
     )
     Row(
@@ -892,7 +840,7 @@ fun CoinChip(state: AppState) {
         Modifier.height(38.dp).clip(RoundedCornerShape(19.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(19.dp))
-            .clickable { state.navigate(Screen.Coins) }
+            .clickable { state.navigate(Screen.AllTools) }
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -940,12 +888,6 @@ fun TopBar(state: AppState, megaOpen: Boolean, onToggleMega: () -> Unit) {
             Spacer(Modifier.width(16.dp))
             TopLink("Home", state.screen == Screen.Dashboard) { state.navigate(Screen.Dashboard) }
             TopLink("All Tools ▾", megaOpen) { onToggleMega() }
-            TopLink("PDF Tools", state.screen == Screen.AllTools && state.toolsChip == "PDF Tools") {
-                state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools)
-            }
-            TopLink("Image Tools", state.screen == Screen.AllTools && state.toolsChip == "Image Tools") {
-                state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools)
-            }
             TopLink("QR Tools", state.screen == Screen.AllTools && state.toolsChip == "QR Tools") {
                 state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools)
             }
@@ -989,7 +931,7 @@ fun TopBar(state: AppState, megaOpen: Boolean, onToggleMega: () -> Unit) {
                 }
             }
             if (state.user != null) {
-                if (state.coinEnabled != false) {
+                if (false) {
                     Spacer(Modifier.width(6.dp))
                     CoinChip(state)
                 }
@@ -1075,7 +1017,7 @@ fun MegaPanel(state: AppState, onClose: () -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
         Spacer(Modifier.height(9.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$total tools in 6 categories — tap any tool to open it.", fontSize = 12.5.sp, color = MutedText)
+            Text("$total tools — tap any tool to open it.", fontSize = 12.5.sp, color = MutedText)
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier.height(34.dp).clip(RoundedCornerShape(9.dp))
@@ -1136,13 +1078,13 @@ fun SiteFooter() {
                 Column {
                     Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
                     Spacer(Modifier.height(3.dp))
-                    Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+                    Text("QR · Barcode · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
                 }
             } else {
                 Row(Modifier.fillMaxWidth()) {
                     Text("© 2026 Kitnook — All-in-One Online Tools", color = Color(0xFF849CD2), fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
-                    Text("Photo · PDF · QR · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
+                    Text("QR · Barcode · File Share · Calculators", color = Color(0xFF849CD2), fontSize = 12.sp)
                 }
             }
         }
@@ -1159,7 +1101,7 @@ private fun FooterBrand(state: AppState, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(9.dp))
         Text(
-            "Kitnook is your all-in-one online toolbox — PDF, photo, QR, calculators and file sharing in one place, built to be fast and easy for everyone.",
+            "Kitnook is your all-in-one online toolbox — QR, barcode, calculators, converters and file sharing in one place, built to be fast and easy for everyone.",
             color = Color(0xFFA9C0EE), fontSize = 12.sp, lineHeight = 16.5.sp
         )
         Spacer(Modifier.height(8.dp))
@@ -1182,8 +1124,6 @@ private fun footerQuickLinks(state: AppState): List<Pair<String, () -> Unit>> = 
 )
 
 private fun footerToolCategories(state: AppState): List<Pair<String, () -> Unit>> = listOf(
-    "PDF Tools" to { state.toolsChip = "PDF Tools"; state.navigate(Screen.AllTools) },
-    "Image Tools" to { state.toolsChip = "Image Tools"; state.navigate(Screen.AllTools) },
     "QR & Barcode" to { state.toolsChip = "QR Tools"; state.navigate(Screen.AllTools) },
     "Calculators" to { state.toolsChip = "Converters"; state.navigate(Screen.AllTools) },
     "File Tools" to { state.toolsChip = "More"; state.navigate(Screen.AllTools) }
@@ -1192,8 +1132,7 @@ private fun footerToolCategories(state: AppState): List<Pair<String, () -> Unit>
 private fun footerSupportLinks(state: AppState): List<Pair<String, () -> Unit>> = listOf(
     "Help & Support" to { state.navigate(Screen.Support) },
     "My Tickets" to { state.navigate(Screen.Support) },
-    "Spin & Earn" to { state.navigate(Screen.Spin) },
-    "Wallet" to { state.navigate(Screen.Wallet) }
+    "Premium" to { state.navigate(Screen.Premium) }
 )
 
 @Composable

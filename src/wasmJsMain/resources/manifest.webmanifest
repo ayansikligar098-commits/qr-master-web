@@ -1,7 +1,7 @@
 {
-  "name": "Kitnook — Free QR, PDF, Photo Tools",
+  "name": "Kitnook — Free QR & Calculator Tools",
   "short_name": "Kitnook",
-  "description": "Free QR code generator, PDF converter and editor, passport photo maker, calculators and Spin & Earn: all your tools in one place.",
+  "description": "Free QR code generator and scanner, barcode generator, calculators, converters and file sharing: all your tools in one place.",
   "lang": "en-IN",
   "start_url": "/",
   "scope": "/",
