@@ -3274,7 +3274,7 @@ fun PdfConverterScreen(state: AppState) {
                                 singleLine = true, shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Text("Type one line or both — it is printed at the top and/or bottom centre of every page, so printed copies always show whose file it is. Hindi text works too. The file never leaves your browser.",
+                            Text("Type one line or both — it is printed at the top and/or bottom centre of every page, so printed copies always show whose file it is. Tip: {page} and {pages} become the page numbers (Page {page} of {pages}) and {date} becomes today's date. Hindi text works too. The file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
                         }
                         "Grayscale PDF" -> {

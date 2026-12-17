@@ -49,7 +49,7 @@
     <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"WebApplication","name":"Kitnook","url":"https://kitnook.xyz/","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"description":"Free QR code generator, PDF tools, passport photo maker, photo tools and calculators — all in one place."}
     </script>
-    <link rel="preload" href="/qrmaster.js?v=20261217a" as="script">
+    <link rel="preload" href="/qrmaster.js?v=20261217b" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -3347,11 +3347,27 @@ function qmProtectPdfBytes(inputBytes, password) {
                         if (!png) throw new Error('The text could not be rendered.');
                         return { img: await hfDoc.embedPng(png.dataUrl), w: png.w, h: png.h };
                     }
-                    var hfH = await hfStamp(hfHead);
-                    var hfF = await hfStamp(hfFoot);
-                    hfDoc.getPages().forEach(function (pg) {
+                    // {page} {pages} {date} fill themselves in, so a
+                    // footer like "Page {page} of {pages}" numbers every
+                    // page and {date} prints today (17 Dec 2026 style).
+                    var hfPages = hfDoc.getPages();
+                    var hfToday = new Date().toLocaleDateString('en-GB',
+                        { day: 'numeric', month: 'short', year: 'numeric' });
+                    var hfCache = {};
+                    async function hfLine(txt, idx) {
+                        if (!txt) return null;
+                        var filled = txt.split('{page}').join(String(idx + 1))
+                            .split('{pages}').join(String(hfPages.length))
+                            .split('{date}').join(hfToday);
+                        if (!hfCache[filled]) hfCache[filled] = await hfStamp(filled);
+                        return hfCache[filled];
+                    }
+                    for (var hfI = 0; hfI < hfPages.length; hfI++) {
+                        var pg = hfPages[hfI];
                         var sz = pg.getSize();
                         var maxW = sz.width - 72;
+                        var hfH = await hfLine(hfHead, hfI);
+                        var hfF = await hfLine(hfFoot, hfI);
                         if (hfH) {
                             var hw = Math.min(hfH.w, maxW), hh = hfH.h * hw / hfH.w;
                             pg.drawImage(hfH.img, { x: (sz.width - hw) / 2, y: sz.height - 30 - hh, width: hw, height: hh });
@@ -3360,7 +3376,7 @@ function qmProtectPdfBytes(inputBytes, password) {
                             var fw = Math.min(hfF.w, maxW), fh = hfF.h * fw / hfF.w;
                             pg.drawImage(hfF.img, { x: (sz.width - fw) / 2, y: 30, width: fw, height: fh });
                         }
-                    });
+                    }
                     var hfBytes = await hfDoc.save();
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(hfBytes), pages: hfDoc.getPageCount() });
                 } else if (op === 'pageNumbers') {
@@ -6988,7 +7004,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261217a"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261217b"></script>
 </head>
 <body>
 <noscript><div style="font-family:'Segoe UI',Arial,sans-serif;text-align:center;padding:48px 20px;color:#1F2937"><h1 style="color:#2563EB;font-size:26px;margin:0 0 12px">Kitnook</h1><p style="font-size:16px;line-height:1.5;margin:0">Kitnook tools run in your browser, so JavaScript must be turned on.<br>Please enable JavaScript in your browser settings, then reload this page.</p></div></noscript>
