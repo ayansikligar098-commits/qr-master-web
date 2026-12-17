@@ -284,6 +284,7 @@ private fun slugOf(state: AppState): String = when (state.screen) {
         "Extract Images" -> "extract-images-from-pdf"
         "Grayscale PDF" -> "grayscale-pdf"
         "Resize PDF" -> "resize-pdf"
+        "Header & Footer" -> "header-footer-pdf"
         "Unlock PDF" -> "unlock-pdf"
         "Protect PDF" -> "protect-pdf"
         "Scan to Text" -> "scan-to-text"
@@ -349,7 +350,7 @@ internal fun totalToolCount(): Int =
 private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "" -> "Kitnook | Free Online Tools: PDF, Image, QR, Calculators & File Share" to "Kitnook: Everything You Need, One Nook. Free QR code generator, PDF converter & editor, passport photo maker, calculators and Spin & Earn: all your tools in one place."
     "all-tools" -> "All ${totalToolCount()} Tools | Kitnook" to "Browse every free Kitnook tool in one place: PDF tools, image tools, QR tools, calculators, file sharing and rewards."
-    "pdf-tools", "pdf-converter" -> "PDF Tools | Free Online PDF Converter & Editor | Kitnook" to "24 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs: files stay on your device."
+    "pdf-tools", "pdf-converter" -> "PDF Tools | Free Online PDF Converter & Editor | Kitnook" to "27 free PDF tools in one place: merge, split, compress, convert, edit, sign, watermark and unlock PDFs: files stay on your device."
     "image-tools" -> "Image Tools | Free Online Photo Tools | Kitnook" to "Free photo tools: passport photo maker, background remover, image compressor, resizer, crop, watermark and photo editor."
     "premium" -> "Kitnook Premium | Bigger File Share, More Spins, Free Credits" to "Go Premium on Kitnook: 10 GB file sharing, more daily spins, free credits and extra perks at a small price."
     "about" -> "About Kitnook | All-in-One Online Tools" to "Kitnook is your all-in-one online toolbox: PDF, photo, QR, calculators and file sharing in one place: fast, free and easy for everyone."
@@ -386,6 +387,7 @@ private fun pageMetaFor(slug: String): Pair<String, String> = when (slug) {
     "extract-images-from-pdf" -> "Extract Images from PDF | Free Online Tool | Kitnook" to "Pull the photos and pictures out of a PDF at original size: free online tool. Files stay on your device."
     "grayscale-pdf" -> "Grayscale PDF | Free Online Tool | Kitnook" to "Turn a colour PDF black & white for cheap printing: free online tool. Files stay on your device."
     "resize-pdf" -> "Resize PDF to A4 | Free Online Tool | Kitnook" to "Change every PDF page to A4, A5, Letter or Legal size for clean printing: free online tool. Files stay on your device."
+    "header-footer-pdf" -> "Add Header & Footer to PDF | Free Online Tool | Kitnook" to "Print your shop or office name at the top and a date or note at the bottom of every PDF page: free online tool. Files stay on your device."
     "scan-to-text" -> "Scan to Text (OCR) | Free Online Tool | Kitnook" to "Read printed text from a scanned PDF or photo with OCR: no retyping, free online."
     "unlock-pdf" -> "Unlock PDF | Free Online Tool | Kitnook" to "Remove the password from a PDF you can open: free online tool."
     "pdf-to-images" -> "PDF to Images | Free Online Tool | Kitnook" to "Convert PDF pages into PNG or JPG images: free online tool. Files stay on your device."
@@ -477,6 +479,7 @@ private fun applySlug(state: AppState, rawHash: String): Boolean {
         "extract-images-from-pdf" -> state.openPdf("Extract Images")
         "grayscale-pdf" -> state.openPdf("Grayscale PDF")
         "resize-pdf" -> state.openPdf("Resize PDF")
+        "header-footer-pdf" -> state.openPdf("Header & Footer")
         "scan-to-text" -> state.openPdf("Scan to Text")
         "unlock-pdf" -> state.openPdf("Unlock PDF")
         "protect-pdf" -> state.openPdf("Protect PDF")

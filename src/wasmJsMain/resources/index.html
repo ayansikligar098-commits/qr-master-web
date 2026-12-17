@@ -28,6 +28,9 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Kitnook">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="format-detection" content="telephone=no">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://kitnook.xyz/og-image.png">
     <meta name="twitter:image:alt" content="Kitnook — free online PDF, photo, QR and calculator tools">
@@ -43,7 +46,10 @@
     <link rel="preconnect" href="https://bauval.org" crossorigin>
     <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://kitnook-share-api.ayansikligar98.workers.dev" crossorigin>
-    <link rel="preload" href="/qrmaster.js?v=20261216b" as="script">
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"WebApplication","name":"Kitnook","url":"https://kitnook.xyz/","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"description":"Free QR code generator, PDF tools, passport photo maker, photo tools and calculators — all in one place."}
+    </script>
+    <link rel="preload" href="/qrmaster.js?v=20261217a" as="script">
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
     <style>
@@ -3325,6 +3331,38 @@ function qmProtectPdfBytes(inputBytes, password) {
                     });
                     var wbytes = await wdoc.save();
                     qmSetAsync(key, { ok: true, b64: qmBytesToB64(wbytes), pages: wdoc.getPageCount() });
+                } else if (op === 'headerFooterPdf') {
+                    // Header & Footer: stamp a line at the top and/or
+                    // bottom centre of every page (shop or office name,
+                    // date, file note). Rendered as a crisp canvas PNG
+                    // like the watermark, so Hindi and rupee text also
+                    // print correctly; long lines shrink to fit the page.
+                    var hfDoc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
+                    var hfHead = (args.header || '').trim();
+                    var hfFoot = (args.footer || '').trim();
+                    if (!hfHead && !hfFoot) throw new Error('Type a header or a footer first.');
+                    async function hfStamp(txt) {
+                        if (!txt) return null;
+                        var png = qmTextPng(txt, 13, '#334155', true, 0, 1);
+                        if (!png) throw new Error('The text could not be rendered.');
+                        return { img: await hfDoc.embedPng(png.dataUrl), w: png.w, h: png.h };
+                    }
+                    var hfH = await hfStamp(hfHead);
+                    var hfF = await hfStamp(hfFoot);
+                    hfDoc.getPages().forEach(function (pg) {
+                        var sz = pg.getSize();
+                        var maxW = sz.width - 72;
+                        if (hfH) {
+                            var hw = Math.min(hfH.w, maxW), hh = hfH.h * hw / hfH.w;
+                            pg.drawImage(hfH.img, { x: (sz.width - hw) / 2, y: sz.height - 30 - hh, width: hw, height: hh });
+                        }
+                        if (hfF) {
+                            var fw = Math.min(hfF.w, maxW), fh = hfF.h * fw / hfF.w;
+                            pg.drawImage(hfF.img, { x: (sz.width - fw) / 2, y: 30, width: fw, height: fh });
+                        }
+                    });
+                    var hfBytes = await hfDoc.save();
+                    qmSetAsync(key, { ok: true, b64: qmBytesToB64(hfBytes), pages: hfDoc.getPageCount() });
                 } else if (op === 'pageNumbers') {
                     var ndoc = await PDFDocument.load(qmB64ToBytes(args.pdf), { ignoreEncryption: true });
                     var nfont = await ndoc.embedFont(PDFLib.StandardFonts.Helvetica);
@@ -6950,7 +6988,7 @@ function qmInspectPdf(bytes) {
         };
     })();
     </script>
-    <script type="application/javascript" src="/qrmaster.js?v=20261216b"></script>
+    <script type="application/javascript" src="/qrmaster.js?v=20261217a"></script>
 </head>
 <body>
 <noscript><div style="font-family:'Segoe UI',Arial,sans-serif;text-align:center;padding:48px 20px;color:#1F2937"><h1 style="color:#2563EB;font-size:26px;margin:0 0 12px">Kitnook</h1><p style="font-size:16px;line-height:1.5;margin:0">Kitnook tools run in your browser, so JavaScript must be turned on.<br>Please enable JavaScript in your browser settings, then reload this page.</p></div></noscript>

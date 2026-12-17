@@ -1369,6 +1369,7 @@ fun pdfCatalog(): List<ToolCardDef> = listOf(
         ToolCardDef("Extract Images", "", "PDF Tools", IconKind.Image, Color(0xFFB45309), desc = "Pull the photos and pictures out of a PDF — photo, signature, logo") { it.openPdf("Extract Images") },
         ToolCardDef("Grayscale PDF", "", "PDF Tools", IconKind.Image, Color(0xFF374151), desc = "Turn a colour PDF black & white for cheap printing") { it.openPdf("Grayscale PDF") },
         ToolCardDef("Resize PDF", "", "PDF Tools", IconKind.FileText, Color(0xFF0369A1), desc = "Change every page to A4, A5, Letter or Legal size") { it.openPdf("Resize PDF") },
+        ToolCardDef("Header & Footer", "", "PDF Tools", IconKind.FileText, Color(0xFF155E75), desc = "Add your shop or office name to every page") { it.openPdf("Header & Footer") },
         ToolCardDef("PDF to Word", "", "PDF Tools", IconKind.FileText, Color(0xFF1E40AF), desc = "Turn a PDF's text into an editable Word file") { it.openPdf("PDF to Word") },
         ToolCardDef("PDF to Excel", "", "PDF Tools", IconKind.FileText, Color(0xFF217346), desc = "Turn a PDF's tables and text into an editable Excel spreadsheet") { it.openPdf("PDF to Excel") },
         ToolCardDef("PDF to PowerPoint", "", "PDF Tools", IconKind.FileText, Color(0xFFD24726), desc = "Turn a PDF into editable slides — one slide per page") { it.openPdf("PDF to PowerPoint") },
@@ -2062,6 +2063,9 @@ fun PdfConverterScreen(state: AppState) {
     var nupPerSheet by remember { mutableStateOf(2) }
     // Resize PDF tool state: target sheet size name.
     var resizeSize by remember { mutableStateOf("A4") }
+    // Header & Footer tool state: top / bottom line for every page.
+    var hfHeader by remember { mutableStateOf("") }
+    var hfFooter by remember { mutableStateOf("") }
     // Organize PDF tool state: the page order (1-based); pages missing
     // from the list are deleted from the downloaded PDF.
     var orgOrder by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -2244,7 +2248,7 @@ fun PdfConverterScreen(state: AppState) {
     LaunchedEffect(state.pdfTool) {
         if (state.pdfTool == "Compress PDF") {
             state.navigate(Screen.CompressPdf)
-        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Extract Images", "Grayscale PDF", "Resize PDF", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
+        } else if (state.pdfTool in listOf("Merge PDF", "Split PDF", "Rotate PDF", "PDF to Images", "Images to PDF", "Watermark", "Page Numbers", "PDF Metadata", "N-Up Print", "Organize PDF", "Sign PDF", "PDF to Word", "PDF to Excel", "PDF to PowerPoint", "Word to PDF", "Excel to PDF", "PowerPoint to PDF", "Crop PDF", "PDF to Text", "Extract Images", "Grayscale PDF", "Resize PDF", "Header & Footer", "Scan to Text", "Unlock PDF", "Protect PDF", "Mask PDF")) {
             selectedTool = state.pdfTool
         } else {
             selectedTool = "Merge PDF"
@@ -2390,6 +2394,7 @@ fun PdfConverterScreen(state: AppState) {
                     Triple("Extract Images", IconKind.Image, Color(0xFFB45309)),
                     Triple("Grayscale PDF", IconKind.Image, Color(0xFF374151)),
                     Triple("Resize PDF", IconKind.FileText, Color(0xFF0369A1)),
+                    Triple("Header & Footer", IconKind.FileText, Color(0xFF155E75)),
                     Triple("Scan to Text", IconKind.Scan, Color(0xFF0F766E)),
                     Triple("Unlock PDF", IconKind.Lock, Color(0xFFB45309)),
                     Triple("Protect PDF", IconKind.Shield, Color(0xFF991B1B))
@@ -3256,6 +3261,22 @@ fun PdfConverterScreen(state: AppState) {
                             Text("Puts every page onto a standard $resizeSize sheet, centred with clean white margins — so a phone-scan or odd-size PDF prints properly on the paper in the printer. Pages stay sharp and text stays selectable; nothing is turned into a photo. The file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
                         }
+                        "Header & Footer" -> {
+                            OutlinedTextField(
+                                value = hfHeader, onValueChange = { hfHeader = it.take(90) },
+                                label = { Text("Header — top of every page (e.g. shop or office name)") },
+                                singleLine = true, shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = hfFooter, onValueChange = { hfFooter = it.take(90) },
+                                label = { Text("Footer — bottom of every page (e.g. date or file note)") },
+                                singleLine = true, shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Type one line or both — it is printed at the top and/or bottom centre of every page, so printed copies always show whose file it is. Hindi text works too. The file never leaves your browser.",
+                                fontSize = 12.sp, color = MutedText)
+                        }
                         "Grayscale PDF" -> {
                             Text("Turns a colour PDF into black & white — the way it will print on a black & white printer, so colour ink is never wasted on forms and photos. Pages come out as images, so text is no longer selectable. First 30 pages are converted. The file never leaves your browser.",
                                 fontSize = 12.sp, color = MutedText)
@@ -3421,6 +3442,7 @@ fun PdfConverterScreen(state: AppState) {
                             "Extract Images" -> "Extract Images"
                             "Grayscale PDF" -> "Make Black & White"
                             "Resize PDF" -> "Resize Pages"
+                            "Header & Footer" -> "Add Header & Footer"
                             "Scan to Text" -> "Read Text"
                             "Unlock PDF" -> "Unlock PDF"
                             "Protect PDF" -> "Protect PDF"
@@ -3754,6 +3776,20 @@ fun PdfConverterScreen(state: AppState) {
                                     val pages = res.asyncStr("pages")
                                     statusText = "Resized $pages page(s) to $resizeSize — download the PDF below."
                                     recordHistory("Resize PDF", "PDF resized to $resizeSize", "$pages pages")
+                                }
+                            }
+                            "Header & Footer" -> scope.launch {
+                                if (hfHeader.isBlank() && hfFooter.isBlank()) { errorText = "Type a header or a footer first."; return@launch }
+                                val f = files.first()
+                                val b64 = loadFileBase64(f.id) ?: run { errorText = "Could not read the file."; return@launch }
+                                val args = "{\"pdf\":\"$b64\",\"header\":\"${pdfJsonEsc(hfHeader.trim())}\",\"footer\":\"${pdfJsonEsc(hfFooter.trim())}\"}"
+                                runOp("headerFooterPdf", args) { res ->
+                                    resultB64 = res.asyncStr("b64")
+                                    resultName = f.name.removeSuffix(".pdf").removeSuffix(".PDF") + "-header-footer.pdf"
+                                    resultMime = "application/pdf"
+                                    val pages = res.asyncStr("pages")
+                                    statusText = "Header & footer added to $pages page(s) — download the PDF below."
+                                    recordHistory("Header & Footer", "Header & footer added", "$pages pages")
                                 }
                             }
                             "Grayscale PDF" -> scope.launch {
